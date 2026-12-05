@@ -14,6 +14,7 @@ import { Episode as Ep_Ch01_E08 } from './episodes/Ch01-E08/Episode';
 import { Episode as Ep_Ch10_E01 } from './episodes/Ch10-E01/Episode';
 import { Episode as Ep_Ch10_E02 } from './episodes/Ch10-E02/Episode';
 import { Episode as Ep_Ch10_E03 } from './episodes/Ch10-E03/Episode';
+import { Episode as Ep_Ch11_E01 } from './episodes/Ch11-E01/Episode';
 import { Episode as Ep_Math_Demo_E01 } from './episodes/Math-Demo-E01/Episode';
 import { Episode as Ep_Psych_Demo_E01 } from './episodes/Psych-Demo-E01/Episode';
 
@@ -112,6 +113,14 @@ export const RemotionRoot: React.FC = () => {
         id="Ch10-E03"
         component={Ep_Ch10_E03}
         durationInFrames={2760}
+        fps={30}
+        width={W}
+        height={H}
+      />
+      <Composition
+        id="Ch11-E01"
+        component={Ep_Ch11_E01}
+        durationInFrames={1740}
         fps={30}
         width={W}
         height={H}

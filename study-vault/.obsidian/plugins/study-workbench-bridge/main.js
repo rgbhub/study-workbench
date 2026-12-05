@@ -404,17 +404,357 @@ const AGENT_TOOLS = [
   }
 ];
 
+/* ==================== VIBE LEARNING VISUAL ENGINE ==================== */
+const VIBE_VISUAL_SPEC = [
+  "【Vibe 图解输出模式 · 严格遵守】",
+  "你现在处于「边讲边画图」模式。不要输出长篇散文墙，必须输出若干行独立的 JSON 对象（每行一个合法 JSON，不要用 markdown 代码块包裹，不要在 JSON 外写多余说明）：",
+  "1. 文字块：{\"t\":\"text\",\"md\":\"2-3句大白话讲解，首次出现的术语顺嘴用通俗话解释\"}",
+  "2. 静态结构图块：{\"t\":\"view\",\"kind\":\"draw\",\"title\":\"图标题\",\"svg\":\"<svg viewBox=\\\"0 0 640 340\\\" xmlns=\\\"http://www.w3.org/2000/svg\\\">...</svg>\"}",
+  "3. 分步演示图块（适合流程、因果、机制推导，强烈推荐）：",
+  "   {\"t\":\"view\",\"kind\":\"steps\",\"title\":\"图标题\",\"svg\":\"<svg viewBox=\\\"0 0 640 380\\\" xmlns=\\\"http://www.w3.org/2000/svg\\\">...</svg>\",\"steps\":[{\"say\":\"第1步的一两句大白话说明\"},{\"say\":\"第2步说明\"},{\"say\":\"第3步说明\"}]}",
+  "   - 在 steps 模式的 svg 里，给逐步亮出的 <g> 或图形元素加上 data-step=\"1\"、data-step=\"2\" 或 data-step=\"2-3\"（表示从第几步起显示，或仅在这几步显示）。",
+  "【SVG 绘图铁律】",
+  "- 必须写完整 viewBox（推荐宽度 640，高度 300-440），严禁固定超大像素宽高，严禁包含 <script>、<iframe>、<foreignObject> 或外部链接。",
+  "- 颜色必须优先使用 CSS 变量以同时适配亮色/暗色主题：",
+  "  主文字 style=\"fill:var(--vl-ink)\"、次文字 style=\"fill:var(--vl-ink-2)\"、强调蓝 style=\"fill:var(--vl-accent);stroke:var(--vl-accent)\"、浅蓝底 style=\"fill:var(--vl-accent-soft)\"、正确绿 style=\"fill:var(--vl-ok)\"、浅绿底 style=\"fill:var(--vl-ok-soft)\"、警示橙红 style=\"fill:var(--vl-warn)\"、浅橙底 style=\"fill:var(--vl-warn-soft)\"、卡片底 style=\"fill:var(--vl-card);stroke:var(--vl-border)\"。",
+  "- 字体清晰可读（font-size 13-16），文字绝不重叠、绝不超出边框；每行中文尽量不超过 14 字，长说明用多个 <tspan> 换行。",
+  "- 结构推荐：1 个开场 text 块（点破核心直觉）→ 1 个 draw 或 steps 图块（把机制画透）→ 1 个收尾 text 块（交代适用边界或反例）。"
+].join("\n");
+
+const VIBE_RETELL_SPEC = [
+  "【Vibe 可视化复述纠偏模式 · 严格遵守】",
+  "学习者刚用自己的话复述了他对前一条讲解的理解。请你像耐心的白板导师一样做两件事，并严格按上方 NDJSON 格式输出：",
+  "1. 先用 1 个 text 块肯定他讲对的部分，并直白点出漏掉或想偏的关键环节（不打分、不说教）。",
+  "2. 必画 1 个 draw 类型的 SVG 对比图块（viewBox=\"0 0 640 400\"）：",
+  "   - 上半区标题「你讲的模型」：把学习者刚才提到的关系画出来，并在他漏掉或想错的位置用虚线框（stroke-dasharray=\"6 4\" style=\"fill:var(--vl-warn-soft);stroke:var(--vl-warn)\"）清楚标出「这里没讲到 / 容易想偏：……」；",
+  "   - 下半区标题「完整/修正后的模型」：画出补齐或纠偏后的正确关系图（用 --vl-ok 或 --vl-accent 高亮关键补丁）。",
+  "3. 末尾用 1 个简短 text 块给出一句记住这个补丁的口诀或具体例子。"
+].join("\n");
+
+let _swbSvgUidCounter = 0;
+
+function parseVibeBlocks(rawText) {
+  const t = String(rawText || "");
+  const out = [];
+  for (let i = t.indexOf("{"); i >= 0; i = t.indexOf("{", i + 1)) {
+    let depth = 0;
+    let inStr = false;
+    for (let j = i; j < t.length; j++) {
+      const c = t[j];
+      if (inStr) {
+        if (c === "\\") j++;
+        else if (c === "\"") inStr = false;
+        continue;
+      }
+      if (c === "\"") inStr = true;
+      else if (c === "{") depth++;
+      else if (c === "}" && --depth === 0) {
+        try {
+          const obj = JSON.parse(t.slice(i, j + 1));
+          if (obj && typeof obj === "object" && !Array.isArray(obj) && (obj.t === "text" || obj.t === "view")) {
+            out.push(obj);
+            i = j;
+          }
+        } catch (_) {}
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+function sanitizeVibeSvg(rawSvg, uidPrefix) {
+  let s = String(rawSvg || "").trim();
+  const startIdx = s.search(/<svg[\s>]/i);
+  const endIdx = s.toLowerCase().lastIndexOf("</svg>");
+  if (startIdx < 0 || endIdx < 0) return "";
+  s = s.slice(startIdx, endIdx + 6);
+
+  // Strip dangerous tags and event handlers
+  s = s.replace(/<(script|iframe|object|embed|foreignObject)[\s\S]*?<\/\1>/gi, "");
+  s = s.replace(/<(script|iframe|object|embed|foreignObject)[^>]*\/?>/gi, "");
+  s = s.replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "");
+  s = s.replace(/(?:xlink:)?href\s*=\s*(?:"\s*javascript:[^"]*"|'\s*javascript:[^']*')/gi, "");
+  s = s.replace(/url\(\s*['"]?\s*https?:[^)]+\)/gi, "none");
+
+  // Namespace internal IDs so multiple SVGs in the chat never collide on markers/gradients
+  const prefix = uidPrefix || `vl${++_swbSvgUidCounter}_`;
+  const ids = new Set();
+  s.replace(/\bid\s*=\s*["']([^"']+)["']/g, (_, id) => { ids.add(id); return ""; });
+  if (ids.size) {
+    s = s.replace(/\bid\s*=\s*(["'])([^"']+)\1/g, (_, q, id) => `id=${q}${prefix}${id}${q}`);
+    s = s.replace(/url\(\s*#([^)\s'"]+)\s*\)/g, (m, id) => (ids.has(id) ? `url(#${prefix}${id})` : m));
+    s = s.replace(/((?:xlink:)?href\s*=\s*["'])#([^"']+)(["'])/g, (m, a, id, b) => (ids.has(id) ? `${a}#${prefix}${id}${b}` : m));
+  }
+  return s;
+}
+
+function applyVibeStepVisibility(svgRootEl, currentStep) {
+  if (!svgRootEl) return;
+  const nodes = svgRootEl.querySelectorAll("[data-step]");
+  nodes.forEach((el) => {
+    const raw = String(el.getAttribute("data-step") || "").trim();
+    const m = /^(\d+)(?:\s*-\s*(\d+))?$/.exec(raw);
+    if (!m) return;
+    const from = Number(m[1]);
+    const to = m[2] != null ? Number(m[2]) : Infinity;
+    const visible = currentStep >= from && currentStep <= to;
+    el.style.display = visible ? "" : "none";
+    el.style.opacity = visible ? (currentStep === from ? "1" : "0.86") : "0";
+  });
+}
+
+function vibeBlocksToMarkdown(blocks, fallbackText) {
+  if (!Array.isArray(blocks) || !blocks.length) return String(fallbackText || "");
+  const parts = [];
+  for (const b of blocks) {
+    if (b.t === "text" && b.md) {
+      parts.push(String(b.md).trim());
+    } else if (b.t === "view" && b.svg) {
+      if (b.title) parts.push(`#### 📊 ${String(b.title).trim()}`);
+      const cleanSvg = sanitizeVibeSvg(b.svg, `note${Date.now().toString(36)}${++_swbSvgUidCounter}_`);
+      if (cleanSvg) {
+        parts.push(`<div class="swb-vl-note-svg">\n${cleanSvg}\n</div>`);
+      }
+      if (b.kind === "steps" && Array.isArray(b.steps) && b.steps.length) {
+        const stepLines = b.steps
+          .map((st, idx) => `${idx + 1}. ${String(st && (st.say || st.md) || "").trim()}`)
+          .filter(Boolean);
+        if (stepLines.length) parts.push(stepLines.join("\n"));
+      }
+    }
+  }
+  return parts.join("\n\n").trim() || String(fallbackText || "");
+}
+
+function openVibeSvgLightbox(block, initialStep = 1) {
+  const existing = document.querySelector(".swb-vl-lightbox");
+  if (existing) existing.remove();
+
+  const overlay = document.createElement("div");
+  overlay.className = "swb-vl-lightbox";
+
+  const dialog = document.createElement("div");
+  dialog.className = "swb-vl-lightbox-dialog";
+  overlay.appendChild(dialog);
+
+  const head = document.createElement("div");
+  head.className = "swb-vl-lightbox-head";
+  const titleEl = document.createElement("div");
+  titleEl.className = "swb-vl-lightbox-title";
+  titleEl.textContent = block.title || "可视化思维模型";
+  const closeBtn = document.createElement("button");
+  closeBtn.className = "swb-icon-btn";
+  closeBtn.textContent = "✕ 关闭";
+  head.appendChild(titleEl);
+  head.appendChild(closeBtn);
+  dialog.appendChild(head);
+
+  const stage = document.createElement("div");
+  stage.className = "swb-vl-svg swb-vl-lightbox-stage";
+  stage.innerHTML = sanitizeVibeSvg(block.svg, `lb${++_swbSvgUidCounter}_`);
+  dialog.appendChild(stage);
+
+  const steps = block.kind === "steps" && Array.isArray(block.steps) ? block.steps : [];
+  let curStep = Math.max(1, Math.min(steps.length || 1, initialStep));
+
+  const updateStep = () => {
+    const svgEl = stage.querySelector("svg");
+    if (steps.length && svgEl) applyVibeStepVisibility(svgEl, curStep);
+    if (sayEl && steps.length) {
+      const sObj = steps[curStep - 1] || {};
+      sayEl.textContent = `第 ${curStep}/${steps.length} 步：${sObj.say || sObj.md || ""}`;
+    }
+    if (prevBtn) prevBtn.disabled = curStep <= 1;
+    if (nextBtn) nextBtn.disabled = curStep >= steps.length;
+    if (dotsWrap) {
+      dotsWrap.querySelectorAll(".swb-vl-dot").forEach((d, idx) => {
+        d.classList.toggle("active", idx + 1 === curStep);
+      });
+    }
+  };
+
+  let sayEl = null;
+  let prevBtn = null;
+  let nextBtn = null;
+  let dotsWrap = null;
+
+  if (steps.length > 0) {
+    sayEl = document.createElement("div");
+    sayEl.className = "swb-vl-step-say";
+    dialog.appendChild(sayEl);
+
+    const nav = document.createElement("div");
+    nav.className = "swb-vl-step-nav";
+    prevBtn = document.createElement("button");
+    prevBtn.className = "swb-mini-btn";
+    prevBtn.textContent = "← 上一步";
+    prevBtn.addEventListener("click", () => { if (curStep > 1) { curStep--; updateStep(); } });
+
+    dotsWrap = document.createElement("div");
+    dotsWrap.className = "swb-vl-dots";
+    for (let i = 1; i <= steps.length; i++) {
+      const dot = document.createElement("span");
+      dot.className = "swb-vl-dot";
+      dot.addEventListener("click", () => { curStep = i; updateStep(); });
+      dotsWrap.appendChild(dot);
+    }
+
+    nextBtn = document.createElement("button");
+    nextBtn.className = "swb-mini-btn swb-vl-next-btn";
+    nextBtn.textContent = "下一步 →";
+    nextBtn.addEventListener("click", () => { if (curStep < steps.length) { curStep++; updateStep(); } });
+
+    nav.appendChild(prevBtn);
+    nav.appendChild(dotsWrap);
+    nav.appendChild(nextBtn);
+    dialog.appendChild(nav);
+    updateStep();
+  }
+
+  const cleanup = () => {
+    document.removeEventListener("keydown", onKey);
+    overlay.remove();
+  };
+  const onKey = (e) => {
+    if (e.key === "Escape") cleanup();
+    else if (steps.length && e.key === "ArrowLeft" && curStep > 1) { curStep--; updateStep(); }
+    else if (steps.length && e.key === "ArrowRight" && curStep < steps.length) { curStep++; updateStep(); }
+  };
+  closeBtn.addEventListener("click", cleanup);
+  overlay.addEventListener("click", (e) => { if (e.target === overlay) cleanup(); });
+  document.addEventListener("keydown", onKey);
+  document.body.appendChild(overlay);
+}
+
 /* ==================== RIGHT SIDEBAR: AI COMPANION VIEW ==================== */
 class StudyCompanionView extends ItemView {
   constructor(leaf, plugin) {
     super(leaf);
     this.plugin = plugin;
-    this.messages = [];
+    this.resetThreads();
     this.isBusy = false;
     this.activeAbortController = null;
     this.activeWaitTimer = null;
     this.includeFrame = false;
+    this.visualMode = false;
     this.dismissedWarmupCourse = null;
+    this.treeDrawerOpen = false;
+    this.chatSelPopoverEl = null;
+    this.chatSelState = null;
+  }
+
+  resetThreads() {
+    this.threads = {
+      root: {
+        id: "root",
+        title: "主线",
+        parentId: null,
+        parentMsgIdx: -1,
+        anchorText: "",
+        parentSnippet: "",
+        messages: []
+      }
+    };
+    this.activeThreadId = "root";
+    this.treeDrawerOpen = false;
+  }
+
+  getActiveThread() {
+    return this.threads[this.activeThreadId] || this.threads.root;
+  }
+
+  get messages() {
+    return this.getActiveThread().messages;
+  }
+
+  set messages(arr) {
+    this.getActiveThread().messages = Array.isArray(arr) ? arr : [];
+  }
+
+  getThreadAncestors(threadId) {
+    const chain = [];
+    let cur = this.threads[threadId || this.activeThreadId];
+    const seen = new Set();
+    while (cur && !seen.has(cur.id)) {
+      seen.add(cur.id);
+      chain.unshift(cur);
+      cur = cur.parentId ? this.threads[cur.parentId] : null;
+    }
+    return chain;
+  }
+
+  getChildThreads(parentId, parentMsgIdx = null) {
+    return Object.values(this.threads).filter((t) => {
+      if (t.parentId !== parentId) return false;
+      if (parentMsgIdx !== null && t.parentMsgIdx !== parentMsgIdx) return false;
+      return true;
+    });
+  }
+
+  switchThread(threadId) {
+    if (!this.threads[threadId]) return;
+    if (this.isBusy) {
+      new Notice("当前分支正在生成回答，请等待完成或点「⏹ 停止」后再切换分支");
+      return;
+    }
+    this.activeThreadId = threadId;
+    this.hideChatSelectionPopover();
+    this.renderBranchBar();
+    this.renderTreeDrawer();
+    this.renderMessages();
+  }
+
+  deleteThread(threadId) {
+    if (threadId === "root" || !this.threads[threadId]) return;
+    // Recursively remove descendants
+    const toDelete = new Set();
+    const collect = (id) => {
+      toDelete.add(id);
+      for (const child of this.getChildThreads(id)) collect(child.id);
+    };
+    collect(threadId);
+    const parentId = this.threads[threadId].parentId || "root";
+    for (const id of toDelete) delete this.threads[id];
+    if (toDelete.has(this.activeThreadId)) {
+      this.activeThreadId = this.threads[parentId] ? parentId : "root";
+    }
+    this.renderBranchBar();
+    this.renderTreeDrawer();
+    this.renderMessages();
+  }
+
+  createBranchThread({ parentMsgIdx, anchorText, parentSnippet, question, forceVisual = false }) {
+    if (this.isBusy) {
+      new Notice("当前正在生成回答，请稍候或点「⏹ 停止」后再开新分支");
+      return;
+    }
+    const parentId = this.activeThreadId;
+    const cleanAnchor = String(anchorText || "").replace(/\s+/g, " ").trim();
+    const title = cleanAnchor.length > 16 ? cleanAnchor.slice(0, 16) + "…" : (cleanAnchor || "拆点追问");
+    const id = "b_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    this.threads[id] = {
+      id,
+      title,
+      parentId,
+      parentMsgIdx: typeof parentMsgIdx === "number" ? parentMsgIdx : -1,
+      anchorText: cleanAnchor.slice(0, 300),
+      parentSnippet: String(parentSnippet || "").slice(0, 1200),
+      messages: []
+    };
+    this.activeThreadId = id;
+    this.treeDrawerOpen = false;
+    this.hideChatSelectionPopover();
+    this.renderBranchBar();
+    this.renderTreeDrawer();
+    this.renderMessages();
+
+    const q = (question && question.trim())
+      ? question.trim()
+      : (forceVisual
+        ? `针对刚才提到的「${cleanAnchor.slice(0, 120)}」，请单独开个小分支，边讲边画一张图帮我彻底讲透这个小点。`
+        : `针对刚才提到的「${cleanAnchor.slice(0, 120)}」，请用大白话单独帮我把这一个小点讲透。`);
+    this.sendMessage(q, null, { forceVisual });
   }
 
   getViewType() { return VIEW_TYPE_COMPANION; }
@@ -463,17 +803,24 @@ class StudyCompanionView extends ItemView {
     const btnClear = header.createEl("button", { cls: "swb-icon-btn", text: "清空" });
     btnClear.addEventListener("click", () => {
       this.abortActiveRequest(true);
-      this.messages = [];
+      this.resetThreads();
+      this.renderBranchBar();
+      this.renderTreeDrawer();
       this.renderMessages();
-      new Notice("已清空本次伴读对话");
+      new Notice("已清空主线及所有分叉对话");
     });
+
+    // Branch breadcrumb bar + collapsible Q&A tree drawer (auto-hidden when only root exists)
+    this.branchBarEl = root.createDiv({ cls: "swb-branch-bar swb-hidden" });
+    this.treeDrawerEl = root.createDiv({ cls: "swb-tree-drawer swb-hidden" });
 
     // Optional Pre-Episode 30s Warmup Banner
     this.warmupBannerEl = root.createDiv({ cls: "swb-warmup-banner swb-hidden" });
 
-    // Quick actions (5 concise chips including Lesson Closure)
+    // Quick actions (concise chips including Visual Diagram & Lesson Closure)
     const quickBar = root.createDiv({ cls: "swb-quick-bar" });
     const quickActions = [
+      { label: "🎨 画图讲透", cls: "swb-quick-chip-visual", handler: () => this.sendMessage("结合我当前正在看的内容/视频时间点，边讲边画一张分步结构图帮我讲透核心机制。", null, { forceVisual: true }) },
       { label: "💡 讲透这段", cls: "", handler: () => this.sendMessage("结合我当前正在看的内容/视频时间点，用大白话+反例帮我讲透刚才这一段的核心机制。") },
       { label: "📝 随堂自测", cls: "", handler: () => this.sendMessage("基于我当前正在学的这集/这节内容，给我出 2-3 道短小的随堂自测题（概念辨析/机制/应用），等我回答后再批改。") },
       { label: "🔗 概念扩展", cls: "", handler: () => this.sendMessage("帮我查一下本章概念卡或本地旧笔记，看看刚才这段和哪些知识点有关联，做个简洁扩展。") },
@@ -496,12 +843,27 @@ class StudyCompanionView extends ItemView {
     // Footer / Input
     const footer = root.createDiv({ cls: "swb-chat-footer" });
     const optRow = footer.createDiv({ cls: "swb-chat-opts" });
-    const frameLabel = optRow.createEl("label", { cls: "swb-check-label" });
+    const optLeft = optRow.createDiv({ cls: "swb-chat-opts-left" });
+    const frameLabel = optLeft.createEl("label", { cls: "swb-check-label" });
     this.frameCheckbox = frameLabel.createEl("input", { attr: { type: "checkbox" } });
     this.frameCheckbox.addEventListener("change", () => {
       this.includeFrame = this.frameCheckbox.checked;
     });
-    frameLabel.appendText(" 附带当前视频画面");
+    frameLabel.appendText(" 附带视频画面");
+
+    const visualLabel = optLeft.createEl("label", { cls: "swb-check-label swb-visual-toggle", attr: { title: "开启后 AI 边讲边画分步 SVG 图解（Vibe Learning 模式）" } });
+    this.visualCheckbox = visualLabel.createEl("input", { attr: { type: "checkbox" } });
+    this.visualCheckbox.checked = this.visualMode;
+    this.visualCheckbox.addEventListener("change", () => {
+      this.visualMode = this.visualCheckbox.checked;
+      visualLabel.toggleClass("is-active", this.visualMode);
+      if (this.inputEl) {
+        this.inputEl.placeholder = this.visualMode
+          ? "🎨 图解模式已开启：输入问题，AI 边讲边画分步 SVG 图..."
+          : "输入问题、追问或指令（Enter 发送，Shift+Enter 换行）...";
+      }
+    });
+    visualLabel.appendText(" 🎨 图解模式");
 
     this.modelTagEl = optRow.createSpan({ cls: "swb-model-tag", text: "" });
     this.refreshModelTag();
@@ -531,12 +893,216 @@ class StudyCompanionView extends ItemView {
       this.handleSendClick();
     });
 
+    this.initChatSelectionPopover();
+    this.renderBranchBar();
+    this.renderTreeDrawer();
     this.refreshContextPill();
     this.refreshWarmupBanner();
   }
 
   async onClose() {
     this.abortActiveRequest(true);
+    this.destroyChatSelectionPopover();
+  }
+
+  initChatSelectionPopover() {
+    this.destroyChatSelectionPopover();
+    const pop = document.createElement("div");
+    pop.className = "swb-chat-sel-popover swb-hidden";
+
+    const btnBranch = document.createElement("button");
+    btnBranch.className = "swb-sel-btn swb-sel-primary";
+    btnBranch.textContent = "🌿 分叉追问";
+    btnBranch.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const st = this.chatSelState;
+      this.hideChatSelectionPopover();
+      if (st && st.text) {
+        this.createBranchThread({
+          parentMsgIdx: st.msgIdx,
+          anchorText: st.text,
+          parentSnippet: st.snippet,
+          forceVisual: false
+        });
+      }
+    });
+
+    const btnBranchVisual = document.createElement("button");
+    btnBranchVisual.className = "swb-sel-btn swb-sel-visual";
+    btnBranchVisual.textContent = "🎨 分叉画图";
+    btnBranchVisual.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const st = this.chatSelState;
+      this.hideChatSelectionPopover();
+      if (st && st.text) {
+        this.createBranchThread({
+          parentMsgIdx: st.msgIdx,
+          anchorText: st.text,
+          parentSnippet: st.snippet,
+          forceVisual: true
+        });
+      }
+    });
+
+    pop.appendChild(btnBranch);
+    pop.appendChild(btnBranchVisual);
+    document.body.appendChild(pop);
+    this.chatSelPopoverEl = pop;
+
+    const checkChatSel = () => {
+      if (!this.messagesEl || !this.chatSelPopoverEl) return;
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
+        this.hideChatSelectionPopover();
+        return;
+      }
+      const text = sel.toString().trim();
+      if (text.length < 1 || text.length > 300) {
+        this.hideChatSelectionPopover();
+        return;
+      }
+      const range = sel.getRangeAt(0);
+      const container = range.commonAncestorContainer;
+      const el = container.nodeType === 1 ? container : container.parentElement;
+      if (!el || !this.messagesEl.contains(el)) {
+        this.hideChatSelectionPopover();
+        return;
+      }
+      const bubble = el.closest(".swb-msg-assistant");
+      if (!bubble) {
+        this.hideChatSelectionPopover();
+        return;
+      }
+      const msgIdx = Number(bubble.getAttribute("data-msg-idx"));
+      const msgObj = Number.isFinite(msgIdx) ? this.messages[msgIdx] : null;
+      const rawSnippet = msgObj ? (msgObj.displayContent || msgObj.content || "") : "";
+      const blocks = msgObj && msgObj.isVisual ? parseVibeBlocks(rawSnippet) : [];
+      const snippet = blocks.length ? vibeBlocksToMarkdown(blocks, rawSnippet) : rawSnippet;
+
+      const rect = range.getBoundingClientRect();
+      if (!rect || (rect.width === 0 && rect.height === 0)) return;
+      this.chatSelState = { text, msgIdx: Number.isFinite(msgIdx) ? msgIdx : -1, snippet };
+      this.chatSelPopoverEl.classList.remove("swb-hidden");
+      const popW = this.chatSelPopoverEl.offsetWidth || 190;
+      const popH = this.chatSelPopoverEl.offsetHeight || 32;
+      const left = Math.max(10, Math.min(window.innerWidth - popW - 10, rect.left + rect.width / 2 - popW / 2));
+      const top = rect.top - popH - 8 > 10 ? rect.top - popH - 8 : rect.bottom + 8;
+      this.chatSelPopoverEl.style.left = `${Math.round(left)}px`;
+      this.chatSelPopoverEl.style.top = `${Math.round(top)}px`;
+    };
+
+    this._onChatMouseUp = () => setTimeout(checkChatSel, 40);
+    this._onChatMouseDown = (e) => {
+      if (this.chatSelPopoverEl && !this.chatSelPopoverEl.contains(e.target)) {
+        this.hideChatSelectionPopover();
+      }
+    };
+    this.messagesEl.addEventListener("mouseup", this._onChatMouseUp);
+    this.messagesEl.addEventListener("keyup", this._onChatMouseUp);
+    document.addEventListener("mousedown", this._onChatMouseDown);
+  }
+
+  hideChatSelectionPopover() {
+    if (this.chatSelPopoverEl) this.chatSelPopoverEl.classList.add("swb-hidden");
+  }
+
+  destroyChatSelectionPopover() {
+    if (this._onChatMouseDown) {
+      document.removeEventListener("mousedown", this._onChatMouseDown);
+      this._onChatMouseDown = null;
+    }
+    if (this.chatSelPopoverEl) {
+      this.chatSelPopoverEl.remove();
+      this.chatSelPopoverEl = null;
+    }
+  }
+
+  renderBranchBar() {
+    if (!this.branchBarEl) return;
+    const totalBranches = Object.keys(this.threads).length - 1;
+    if (totalBranches <= 0 && this.activeThreadId === "root") {
+      this.branchBarEl.addClass("swb-hidden");
+      this.branchBarEl.empty();
+      return;
+    }
+    this.branchBarEl.removeClass("swb-hidden");
+    this.branchBarEl.empty();
+
+    const cur = this.getActiveThread();
+    if (cur.parentId) {
+      const backBtn = this.branchBarEl.createEl("button", { cls: "swb-branch-back-btn", text: "← 返回上级" });
+      backBtn.addEventListener("click", () => this.switchThread(cur.parentId));
+    }
+
+    const crumbs = this.branchBarEl.createDiv({ cls: "swb-branch-crumbs" });
+    const ancestors = this.getThreadAncestors(this.activeThreadId);
+    ancestors.forEach((t, idx) => {
+      if (idx > 0) crumbs.createSpan({ cls: "swb-branch-sep", text: "›" });
+      const item = crumbs.createEl("button", {
+        cls: `swb-branch-crumb${t.id === this.activeThreadId ? " is-current" : ""}`,
+        text: t.id === "root" ? "主线" : `🌿 ${t.title}`
+      });
+      if (t.id !== this.activeThreadId) {
+        item.addEventListener("click", () => this.switchThread(t.id));
+      }
+    });
+
+    const treeBtn = this.branchBarEl.createEl("button", {
+      cls: `swb-mini-btn swb-tree-toggle-btn${this.treeDrawerOpen ? " is-open" : ""}`,
+      text: `🗺️ 树 (${totalBranches})`
+    });
+    treeBtn.addEventListener("click", () => {
+      this.treeDrawerOpen = !this.treeDrawerOpen;
+      this.renderBranchBar();
+      this.renderTreeDrawer();
+    });
+  }
+
+  renderTreeDrawer() {
+    if (!this.treeDrawerEl) return;
+    if (!this.treeDrawerOpen) {
+      this.treeDrawerEl.addClass("swb-hidden");
+      this.treeDrawerEl.empty();
+      return;
+    }
+    this.treeDrawerEl.removeClass("swb-hidden");
+    this.treeDrawerEl.empty();
+
+    const head = this.treeDrawerEl.createDiv({ cls: "swb-tree-drawer-head" });
+    head.createSpan({ text: "🗺️ 本次问答分叉树（点击任意节点切换）" });
+    const closeBtn = head.createEl("button", { cls: "swb-mini-btn", text: "收起" });
+    closeBtn.addEventListener("click", () => {
+      this.treeDrawerOpen = false;
+      this.renderBranchBar();
+      this.renderTreeDrawer();
+    });
+
+    const list = this.treeDrawerEl.createDiv({ cls: "swb-tree-list" });
+    const renderNode = (thread, depth) => {
+      const row = list.createDiv({
+        cls: `swb-tree-node${thread.id === this.activeThreadId ? " is-active" : ""}`
+      });
+      row.style.paddingLeft = `${10 + depth * 16}px`;
+      const qCount = thread.messages.filter((m) => m.role === "user").length;
+      const label = row.createSpan({
+        cls: "swb-tree-node-label",
+        text: `${depth === 0 ? "📍 " : "└ 🌿 "}${thread.title} (${qCount}问)`
+      });
+      label.addEventListener("click", () => this.switchThread(thread.id));
+      if (thread.id !== "root") {
+        const del = row.createEl("button", { cls: "swb-tree-del-btn", text: "✕", attr: { title: "删除此分支" } });
+        del.addEventListener("click", (e) => {
+          e.stopPropagation();
+          this.deleteThread(thread.id);
+        });
+      }
+      for (const child of this.getChildThreads(thread.id)) {
+        renderNode(child, depth + 1);
+      }
+    };
+    renderNode(this.threads.root, 0);
   }
 
   refreshModelTag() {
@@ -663,15 +1229,81 @@ class StudyCompanionView extends ItemView {
     });
   }
 
+  renderVibeBlocksInto(container, blocks, msg, isStreaming = false) {
+    container.empty();
+    if (!msg.stepStates) msg.stepStates = {};
+    blocks.forEach((b, bIdx) => {
+      if (b.t === "text" && b.md) {
+        const textWrap = container.createDiv({ cls: "swb-vl-text" });
+        MarkdownRenderer.render(this.app, String(b.md), textWrap, "", this);
+      } else if (b.t === "view" && b.svg) {
+        const card = container.createDiv({ cls: "swb-vl-card" });
+        const head = card.createDiv({ cls: "swb-vl-card-head" });
+        head.createSpan({ cls: "swb-vl-card-title", text: b.title || "可视化图解" });
+        const zoomBtn = head.createEl("button", { cls: "swb-vl-zoom-btn", text: "🔍 放大" });
+
+        const svgWrap = card.createDiv({ cls: "swb-vl-svg" });
+        svgWrap.innerHTML = sanitizeVibeSvg(b.svg, `m${bIdx}_${++_swbSvgUidCounter}_`);
+        const svgEl = svgWrap.querySelector("svg");
+
+        const steps = b.kind === "steps" && Array.isArray(b.steps) && b.steps.length ? b.steps : [];
+        if (steps.length > 0) {
+          if (!msg.stepStates[bIdx]) msg.stepStates[bIdx] = 1;
+          const sayEl = card.createDiv({ cls: "swb-vl-step-say" });
+          const nav = card.createDiv({ cls: "swb-vl-step-nav" });
+          const prevBtn = nav.createEl("button", { cls: "swb-mini-btn", text: "← 上一步" });
+          const dotsWrap = nav.createDiv({ cls: "swb-vl-dots" });
+          const dots = [];
+          for (let i = 1; i <= steps.length; i++) {
+            const dot = dotsWrap.createSpan({ cls: "swb-vl-dot" });
+            dot.addEventListener("click", () => { msg.stepStates[bIdx] = i; syncStep(); });
+            dots.push(dot);
+          }
+          const nextBtn = nav.createEl("button", { cls: "swb-mini-btn swb-vl-next-btn", text: "下一步 →" });
+
+          const syncStep = () => {
+            const cur = Math.max(1, Math.min(steps.length, msg.stepStates[bIdx] || 1));
+            msg.stepStates[bIdx] = cur;
+            if (svgEl) applyVibeStepVisibility(svgEl, cur);
+            const sObj = steps[cur - 1] || {};
+            sayEl.setText(`第 ${cur}/${steps.length} 步：${sObj.say || sObj.md || ""}`);
+            prevBtn.disabled = cur <= 1;
+            nextBtn.disabled = cur >= steps.length;
+            dots.forEach((d, idx) => d.toggleClass("active", idx + 1 === cur));
+          };
+          prevBtn.addEventListener("click", () => { if (msg.stepStates[bIdx] > 1) { msg.stepStates[bIdx]--; syncStep(); } });
+          nextBtn.addEventListener("click", () => { if (msg.stepStates[bIdx] < steps.length) { msg.stepStates[bIdx]++; syncStep(); } });
+          syncStep();
+        }
+
+        const openZoom = () => openVibeSvgLightbox(b, msg.stepStates[bIdx] || 1);
+        zoomBtn.addEventListener("click", openZoom);
+        svgWrap.addEventListener("click", openZoom);
+      }
+    });
+    if (isStreaming) {
+      container.createDiv({ cls: "swb-vl-streaming-hint", text: "🎨 正在绘制后续图解..." });
+    }
+  }
+
   renderMessages() {
     this.messagesEl.empty();
+    const curThread = this.getActiveThread();
+    if (curThread.id !== "root" && curThread.anchorText) {
+      const banner = this.messagesEl.createDiv({ cls: "swb-branch-anchor-banner" });
+      banner.createDiv({ cls: "swb-branch-anchor-label", text: "🌿 当前为独立子分支（不影响主线）· 聚焦小点：" });
+      banner.createDiv({ cls: "swb-branch-anchor-quote", text: `「${curThread.anchorText}」` });
+    }
     if (!this.messages.length) {
-      this.renderWelcome();
+      if (curThread.id === "root") this.renderWelcome();
       return;
     }
-    for (const msg of this.messages) {
-      if (msg.role === "tool") continue;
-      const bubble = this.messagesEl.createDiv({ cls: `swb-msg swb-msg-${msg.role}` });
+    this.messages.forEach((msg, msgIdx) => {
+      if (msg.role === "tool") return;
+      const bubble = this.messagesEl.createDiv({
+        cls: `swb-msg swb-msg-${msg.role}${msg.isVisual ? " swb-msg-visual" : ""}`,
+        attr: { "data-msg-idx": String(msgIdx) }
+      });
       if (msg.toolLogs && msg.toolLogs.length) {
         const logs = bubble.createDiv({ cls: "swb-tool-logs" });
         for (const t of msg.toolLogs) {
@@ -680,27 +1312,125 @@ class StudyCompanionView extends ItemView {
       }
       const body = bubble.createDiv({ cls: "swb-msg-body" });
       if (msg.role === "assistant") {
-        MarkdownRenderer.render(this.app, msg.displayContent || msg.content || "", body, "", this);
+        const raw = msg.displayContent || msg.content || "";
+        const blocks = msg.isVisual ? parseVibeBlocks(raw) : [];
+        if (blocks.length > 0) {
+          this.renderVibeBlocksInto(body, blocks, msg, false);
+        } else {
+          MarkdownRenderer.render(this.app, raw, body, "", this);
+        }
+
+        // Show existing child branches anchored on this assistant message
+        const childBranches = this.getChildThreads(this.activeThreadId, msgIdx);
+        if (childBranches.length > 0) {
+          const pills = bubble.createDiv({ cls: "swb-branch-pills" });
+          for (const cb of childBranches) {
+            const qCount = cb.messages.filter((m) => m.role === "user").length;
+            const pill = pills.createEl("button", {
+              cls: "swb-branch-pill",
+              text: `🌿 ${cb.title}${qCount ? ` (${qCount})` : ""}`
+            });
+            pill.addEventListener("click", () => this.switchThread(cb.id));
+          }
+        }
+
         const actions = bubble.createDiv({ cls: "swb-msg-actions" });
-        const saveBtn = actions.createEl("button", { cls: "swb-mini-btn", text: "📥 写入当前笔记" });
+        const saveBtn = actions.createEl("button", { cls: "swb-mini-btn", text: blocks.length ? "📌 图解存入笔记" : "📥 写入当前笔记" });
         saveBtn.addEventListener("click", async () => {
-          const ok = await this.plugin.appendToActiveNote(msg.displayContent || msg.content || "");
+          const mdToSave = blocks.length ? vibeBlocksToMarkdown(blocks, raw) : raw;
+          const ok = await this.plugin.appendToActiveNote(mdToSave);
           if (ok) new Notice("已写入当前笔记的「AI 伴读与随堂自测」区");
+        });
+
+        const branchBtn = actions.createEl("button", { cls: "swb-mini-btn", text: "🌿 拆点追问" });
+        const retellBtn = actions.createEl("button", { cls: "swb-mini-btn", text: "🔄 复述纠偏" });
+
+        // Inline manual branch box (for users who prefer typing a sub-point without highlighting)
+        const branchBox = bubble.createDiv({ cls: "swb-retell-box swb-hidden" });
+        const branchInput = branchBox.createEl("input", {
+          cls: "swb-retell-input",
+          attr: { type: "text", placeholder: "输入想单独分叉深挖的小点（或直接鼠标划选上方文字点「🌿 分叉追问」）..." }
+        });
+        const branchActions = branchBox.createDiv({ cls: "swb-retell-actions" });
+        const branchTextGo = branchActions.createEl("button", { cls: "swb-mini-btn", text: "🌿 文字分叉" });
+        const branchVisGo = branchActions.createEl("button", { cls: "swb-mini-btn swb-vl-next-btn", text: "🎨 图解分叉" });
+        const branchCancel = branchActions.createEl("button", { cls: "swb-mini-btn", text: "收起" });
+
+        const launchManualBranch = (asVisual) => {
+          const pt = (branchInput.value || "").trim();
+          if (!pt) { new Notice("先输入一个想单独追问的小点"); return; }
+          branchBox.addClass("swb-hidden");
+          const snippet = blocks.length ? vibeBlocksToMarkdown(blocks, raw) : raw;
+          this.createBranchThread({
+            parentMsgIdx: msgIdx,
+            anchorText: pt,
+            parentSnippet: snippet,
+            forceVisual: asVisual
+          });
+        };
+        branchBtn.addEventListener("click", () => {
+          branchBox.toggleClass("swb-hidden", !branchBox.hasClass("swb-hidden"));
+          if (!branchBox.hasClass("swb-hidden")) branchInput.focus();
+        });
+        branchCancel.addEventListener("click", () => branchBox.addClass("swb-hidden"));
+        branchTextGo.addEventListener("click", () => launchManualBranch(false));
+        branchVisGo.addEventListener("click", () => launchManualBranch(true));
+        branchInput.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" && !e.isComposing) {
+            e.preventDefault();
+            launchManualBranch(this.visualMode);
+          }
+        });
+
+        const retellBox = bubble.createDiv({ cls: "swb-retell-box swb-hidden" });
+        const retellInput = retellBox.createEl("textarea", {
+          cls: "swb-retell-input",
+          attr: { rows: "2", placeholder: "不看上面，用你自己的话讲一遍刚才的核心机制，AI 会把你讲的模型画出来并标出缺口..." }
+        });
+        const retellActions = retellBox.createDiv({ cls: "swb-retell-actions" });
+        const retellSubmit = retellActions.createEl("button", { cls: "swb-mini-btn swb-vl-next-btn", text: "提交复述并画图纠偏" });
+        const retellCancel = retellActions.createEl("button", { cls: "swb-mini-btn", text: "收起" });
+
+        retellBtn.addEventListener("click", () => {
+          retellBox.toggleClass("swb-hidden", !retellBox.hasClass("swb-hidden"));
+          if (!retellBox.hasClass("swb-hidden")) retellInput.focus();
+        });
+        retellCancel.addEventListener("click", () => retellBox.addClass("swb-hidden"));
+        retellSubmit.addEventListener("click", () => {
+          const spoken = (retellInput.value || "").trim();
+          if (!spoken) { new Notice("先写一两句你自己的理解再提交吧"); return; }
+          retellBox.addClass("swb-hidden");
+          const refSummary = blocks.length ? vibeBlocksToMarkdown(blocks, raw).slice(0, 1500) : raw.slice(0, 1500);
+          this.sendMessage(`【我的复述】\n${spoken}`, null, { forceVisual: true, retellContext: refSummary });
         });
       } else {
         body.setText(msg.displayContent || msg.content || "");
       }
-    }
+    });
     this.messagesEl.scrollTop = this.messagesEl.scrollHeight;
   }
 
-  updateLastAssistantBubbleText(text) {
+  updateLastAssistantBubbleText(text, assistantMsg = null) {
     if (!this.messagesEl) return;
     const bubbles = this.messagesEl.querySelectorAll(".swb-msg-assistant .swb-msg-body");
     const lastBody = bubbles.length ? bubbles[bubbles.length - 1] : null;
     if (!lastBody) {
       this.renderMessages();
       return;
+    }
+    if (assistantMsg && assistantMsg.isVisual) {
+      const blocks = parseVibeBlocks(text || "");
+      if (blocks.length > 0) {
+        this.renderVibeBlocksInto(lastBody, blocks, assistantMsg, true);
+        this.messagesEl.scrollTop = this.messagesEl.scrollHeight;
+        return;
+      }
+      if ((text || "").trim().startsWith("{")) {
+        lastBody.empty();
+        lastBody.createDiv({ cls: "swb-vl-streaming-hint", text: "🎨 正在构思并绘制 SVG 图解..." });
+        this.messagesEl.scrollTop = this.messagesEl.scrollHeight;
+        return;
+      }
     }
     lastBody.empty();
     MarkdownRenderer.render(this.app, text || "", lastBody, "", this);
@@ -826,7 +1556,7 @@ class StudyCompanionView extends ItemView {
     ].join("\n");
   }
 
-  async callLLMStream({ cfg, apiMessages, tools, signal, onProgressText, onThinking }) {
+  async callLLMStream({ cfg, apiMessages, tools, signal, onProgressText, onThinking, maxTokens }) {
     const IDLE_TIMEOUT_MS = 60000;
     let timedOut = false;
     const innerAc = new AbortController();
@@ -853,6 +1583,7 @@ class StudyCompanionView extends ItemView {
         messages: apiMessages,
         stream: true
       };
+      if (maxTokens) payload.max_tokens = maxTokens;
       if (tools && tools.length) {
         payload.tools = tools;
         payload.tool_choice = "auto";
@@ -993,7 +1724,7 @@ class StudyCompanionView extends ItemView {
     }
   }
 
-  async sendMessage(userText, selectionContext = null) {
+  async sendMessage(userText, selectionContext = null, options = null) {
     if (this.isBusy) {
       new Notice("上一条回复还在生成中，点右侧「⏹ 停止」可立刻中止并重发");
       return;
@@ -1004,6 +1735,10 @@ class StudyCompanionView extends ItemView {
       return;
     }
 
+    const opts = options && typeof options === "object" ? options : {};
+    const useVisual = !!(opts.forceVisual || this.visualMode);
+    const retellContext = opts.retellContext || null;
+
     this.pendingSelectionText = selectionContext || null;
     this.isBusy = true;
     const ac = new AbortController();
@@ -1012,7 +1747,8 @@ class StudyCompanionView extends ItemView {
 
     const userMsg = { role: "user", content: userText, displayContent: userText };
     this.messages.push(userMsg);
-    const assistantMsg = { role: "assistant", content: "⏳ 正在结合当前学习上下文思考...", displayContent: "⏳ 正在结合当前学习上下文思考...", toolLogs: [] };
+    const initText = useVisual ? "🎨 正在结合当前学习上下文构思图解..." : "⏳ 正在结合当前学习上下文思考...";
+    const assistantMsg = { role: "assistant", content: initText, displayContent: initText, toolLogs: [], isVisual: useVisual };
     this.messages.push(assistantMsg);
     this.renderMessages();
 
@@ -1026,15 +1762,25 @@ class StudyCompanionView extends ItemView {
       if (!this.isBusy || hasStreamedText) return;
       const elapsed = Math.floor((Date.now() - startedAt) / 1000);
       const statusTxt = isReasoningPhase
-        ? `🧠 模型深度思考中... (${elapsed}s，可点「⏹ 停止」取消)`
-        : `⏳ 正在结合当前学习上下文思考... (${elapsed}s)`;
+        ? `🧠 模型深度思考${useVisual ? "并构思画图" : ""}中... (${elapsed}s，可点「⏹ 停止」取消)`
+        : `${useVisual ? "🎨 正在构思图解" : "⏳ 正在结合当前学习上下文思考"}... (${elapsed}s)`;
       assistantMsg.content = statusTxt;
       assistantMsg.displayContent = statusTxt;
-      this.updateLastAssistantBubbleText(statusTxt);
+      this.updateLastAssistantBubbleText(statusTxt, assistantMsg);
     }, 1000);
 
     try {
-      const systemPrompt = this.buildSystemPrompt();
+      let systemPrompt = this.buildSystemPrompt();
+      const curThread = this.getActiveThread();
+      if (curThread && curThread.id !== "root") {
+        systemPrompt += `\n\n【当前处于树状分叉子讨论】\n学习者从上级对话中针对「${curThread.anchorText}」单独分叉出来深挖，请你紧扣这一小点把来龙去脉讲透，不要跑题。\n上级相关回答节选：\n${curThread.parentSnippet}`;
+      }
+      if (useVisual) {
+        systemPrompt += "\n\n" + VIBE_VISUAL_SPEC;
+        if (retellContext) {
+          systemPrompt += "\n\n" + VIBE_RETELL_SPEC + "\n\n【此前标准讲解参考】\n" + retellContext;
+        }
+      }
       const apiMessages = [{ role: "system", content: systemPrompt }];
       const liveCtx = this.plugin.getLiveContext();
 
@@ -1042,6 +1788,16 @@ class StudyCompanionView extends ItemView {
       for (let i = 0; i < hist.length; i++) {
         const m = hist[i];
         if (m.role !== "user" && m.role !== "assistant") continue;
+        // Compact earlier visual SVG messages in history so prompt stays lean
+        let msgContent = m.content;
+        if (m.role === "assistant" && m.isVisual) {
+          const prevBlocks = parseVibeBlocks(m.content);
+          if (prevBlocks.length) {
+            msgContent = prevBlocks
+              .map((b) => (b.t === "text" ? b.md : `[图解：${b.title || "SVG"}]`))
+              .join("\n");
+          }
+        }
         if (i === hist.length - 1 && m.role === "user" && this.includeFrame && liveCtx && liveCtx.modality === "video") {
           let framePath = null;
           try {
@@ -1064,7 +1820,7 @@ class StudyCompanionView extends ItemView {
             apiMessages.push({
               role: "user",
               content: [
-                { type: "text", text: m.content },
+                { type: "text", text: msgContent },
                 { type: "image_url", image_url: { url: `data:${mime};base64,${buf.toString("base64")}` } }
               ]
             });
@@ -1074,17 +1830,19 @@ class StudyCompanionView extends ItemView {
             assistantMsg.toolLogs.push("⚠️ 未能截取视频画面（请确认视频已加载）");
           }
         }
-        apiMessages.push({ role: m.role, content: m.content });
+        apiMessages.push({ role: m.role, content: msgContent });
       }
 
       let gotFinalReply = false;
       for (let step = 0; step < 5; step++) {
-        const allowTools = step < 4 ? AGENT_TOOLS : null;
+        // In visual mode, skip tool calls so the model focuses directly on NDJSON + SVG generation
+        const allowTools = (!useVisual && step < 4) ? AGENT_TOOLS : null;
         const result = await this.callLLMStream({
           cfg,
           apiMessages,
           tools: allowTools,
           signal: ac.signal,
+          maxTokens: useVisual ? 16384 : undefined,
           onThinking: () => {
             isReasoningPhase = true;
           },
@@ -1093,9 +1851,9 @@ class StudyCompanionView extends ItemView {
             assistantMsg.content = partial;
             assistantMsg.displayContent = partial;
             const now = Date.now();
-            if (now - lastRenderTs >= 90) {
+            if (now - lastRenderTs >= (useVisual ? 180 : 90)) {
               lastRenderTs = now;
-              this.updateLastAssistantBubbleText(partial);
+              this.updateLastAssistantBubbleText(partial, assistantMsg);
             }
           }
         });
@@ -3660,6 +4418,17 @@ module.exports = class StudyWorkbenchBridge extends Plugin {
       if (text) this.askAiAboutSelection(text, "explain");
     });
 
+    const btnVisual = document.createElement("button");
+    btnVisual.className = "swb-sel-btn swb-sel-visual";
+    btnVisual.textContent = "🎨 画图讲";
+    btnVisual.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const text = this.currentSelText;
+      this.hideSelectionPopover();
+      if (text) this.askAiAboutSelection(text, "visual");
+    });
+
     const btnCounter = document.createElement("button");
     btnCounter.className = "swb-sel-btn";
     btnCounter.textContent = "💡 举反例";
@@ -3683,6 +4452,7 @@ module.exports = class StudyWorkbenchBridge extends Plugin {
     });
 
     this.selPopoverEl.appendChild(btnAsk);
+    this.selPopoverEl.appendChild(btnVisual);
     this.selPopoverEl.appendChild(btnCounter);
     this.selPopoverEl.appendChild(btnNote);
     document.body.appendChild(this.selPopoverEl);
@@ -3725,6 +4495,11 @@ module.exports = class StudyWorkbenchBridge extends Plugin {
     const leaf = this.app.workspace.getLeavesOfType(VIEW_TYPE_COMPANION)[0];
     if (!leaf || !leaf.view) return;
     const quoted = selectedText.length > 300 ? selectedText.slice(0, 300) + "…" : selectedText;
+    if (mode === "visual") {
+      const prompt = `我刚在正文里划出了这段话：\n> ${quoted}\n\n请边讲边画一张清晰的结构图（或分步图），把它的核心机制和来龙去脉讲透。`;
+      leaf.view.sendMessage(prompt, selectedText, { forceVisual: true });
+      return;
+    }
     const prompt = mode === "example"
       ? `我刚在正文里划出了这段话：\n> ${quoted}\n\n请用一句大白话类比 + 一个容易踩坑的反例帮我讲透它。`
       : `我刚在正文里划出了这段话，有点没吃透：\n> ${quoted}\n\n请结合当前讲义上下文（必要时核对底本）帮我讲透它的核心意思和作用。`;

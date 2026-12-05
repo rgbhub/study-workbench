@@ -82,7 +82,7 @@ description: Personal AI Study Workbench（学习工作台 v3）全栈系统全�
   - `study-video` 双模播放器：
     - **本地 MP4 模式**：GPU 锐化（轻/强/关）、`-5s/+5s`、倍速、`📍 记时间戳`、`📸 截帧给AI`、按需 `🎙️ 生成字幕`、`📖 纯文本模式`、自动断点续播。
     - **在线直连模式**：B 站桌面端采用 Electron `<webview partition="persist:study-bili">` 加载第一方页面 + 双路径注入 `bili-cookies.txt` 登录态 + 自动网页全屏 + 3s 时间同步 + `webview.capturePage()` 截帧 + **1-Click `⬇️ 转本地高清`**（无损保留笔记与进度原地升级）+ `📖 纯文本模式`。
-  - **划词即问浮窗**：正文选中 2–1500 字自动弹出 `💬 问 AI` / `💡 举反例` / `📝 记批注`。
+  - **划词即问浮窗**：正文选中 2–1500 字自动弹出 `💬 问 AI` / `🎨 画图讲` / `💡 举反例` / `📝 记批注`。
 - **运行态元数据（`.workbench/`）**：`live-context.json`（实时打开文件与播放时间）、`playback.json`（视频秒数/纯文本阅读位置）、`activity.json`（每日学习脉搏）、`frames/current.jpg`（最新截帧）。
 
 ### 子系统 5：右侧内嵌 AI 伴读 Agent（`StudyCompanionView`）
@@ -157,3 +157,4 @@ node "d:\agent\study-vault\_scripts\read_study_context.mjs"
 - **2026-12-01 (v3.4)**：升级 `styles.css` 纯文本学术衬线与 Booktabs/数学公式排版；将 `motor-adaptation-foundations`（Stage 1 基础速通版）与 `motor-adaptation-advanced`（Stage 2 进阶硬核与复试版）补齐为完整 L01–L08 双版本配对（16/16 课 `0 errors / 0 warnings`），并打包手机端离线阅读 + 对话版 AI 伴读资料包。
 - **2026-12-02 (v3.5)**：完成 `study-video-studio` 去 AI 卡片味与零大段文字电影化大升级（新增 `gsap 3.15.1`/`@remotion/paths`/`@remotion/noise`、通用 4 层 14 核 + 6 逻辑模板、`ThemeTokenContext` 三科换肤、`showSubtitle` 开关、词语力学与极简 3 页云端卡、去框 `Math-Demo-E01`/`Psych-Demo-E01` 实渲验片），沉淀原厂真片放映厅（`workspace/upstream_showcases/`）与双模云端 `.zip` 打包（`dist/` 合体版 3 包 + `dist/split/` 通用/学科拆分版 4 包，全量解包冒烟通过）。
 - **2026-12-03 (v4.0)**：将「原始资料导入 → 云端/本地智能处理 → Obsidian 知识库落盘」全面合并为一体化标准工作台：新增根目录 `AGENTS.md` 云端四路总路由、全格式统一抽取器 `pipeline/intake.py`（PDF 扫描检测与跨环境 OCR 委托 / PPTX / DOCX / EPUB / 网页 / B站·YT·抖音·MP4）、无损接包校验器 `pipeline/receive.mjs`、原子概念卡转换器 `concept_cards.py`（写入首批 `02_Concepts/` 示范卡片）、一体化调度 Skill `study-ingest` 与 Obsidian 驾驶舱双模「📥 导入」弹窗，并清零插件与脚本中的写死用户绝对路径，实现可移植公开仓库闭环。
+- **2026-12-05 (v4.1)**：新增 Windows 适配版 `vibe-learning` Skill（`d:\agent\.agents\skills\vibe-learning\`，自动复用工作台流式 API），并将核心「Vibe 图解引擎 + 树状分叉追问」原生融入 Obsidian 插件 `study-workbench-bridge` 右侧 `StudyCompanionView`：修复 AI 伴读回答文字无法划选（`user-select: text`），新增 `🎨 图解模式` 开关、`🎨 画图讲透` 快捷芯片、划词 `🎨 画图讲`、流式分步 SVG 卡片（上一步/下一步 + 全屏灯箱放大 + 亮/暗主题自适应 + XSS/ID 清洗）、`🔄 复述纠偏`（费曼可视化缺口对比图）、`📌 图解存入笔记`，以及气泡内划词 `🌿 分叉追问` / `🎨 分叉画图`、顶部面包屑导航与 `🗺️ 问答树` 多分支自由切换。
