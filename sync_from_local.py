@@ -281,7 +281,7 @@ def cmd_save(message: str | None, push: bool = True) -> int:
     return 0
 
 
-def cmd_pull(dry_run: bool = False, target: str | None = None, local_root: Path | None = None) -> int:
+def cmd_pull(dry_run: bool = False, target: str | None = None, local_root: Path | None = None, sync_all: bool = False) -> int:
     """从 GitHub origin/main 拉取最新提交（如 Gemini 远程 MCP 写入的改动）并安全同步回本地工作区。"""
     dest_root = (local_root or LOCAL_ROOT).resolve()
     norm_target = target.replace("\\", "/").strip("/") if target else None
@@ -291,9 +291,11 @@ def cmd_pull(dry_run: bool = False, target: str | None = None, local_root: Path 
     ):
         raise SystemExit(f"❌ 非法拉取路径: {target}")
 
+    old_sha = _git("rev-parse", "HEAD").stdout.strip()
     _git("fetch", "origin", "main")
     behind_res = _git("rev-list", "--count", "HEAD..origin/main", check=False)
     behind = int((behind_res.stdout or "0").strip() or "0")
+    changed_in_pull: set[str] | None = None
     if behind > 0:
         pull_res = _git("pull", "--ff-only", "origin", "main", check=False)
         if pull_res.returncode != 0:
@@ -301,13 +303,18 @@ def cmd_pull(dry_run: bool = False, target: str | None = None, local_root: Path 
                 "❌ 无法自动 fast-forward 拉取 origin/main（本地镜像仓库可能有未合并提交）。\n"
                 f"Git 输出：{pull_res.stderr.strip()}"
             )
-        sha = _git("rev-parse", "--short", "HEAD").stdout.strip()
-        print(f"⬇️ 已从 GitHub 拉取 {behind} 个新提交，当前版本：{sha}")
+        new_sha = _git("rev-parse", "HEAD").stdout.strip()
+        diff_out = _git("diff", "--name-only", old_sha, new_sha, check=False).stdout
+        changed_in_pull = {ln.strip().replace("\\", "/") for ln in diff_out.splitlines() if ln.strip()}
+        print(f"⬇️ 已从 GitHub 拉取 {behind} 个新提交（{old_sha[:7]} → {new_sha[:7]}，变更 {len(changed_in_pull)} 个文件）")
     else:
-        sha = _git("rev-parse", "--short", "HEAD").stdout.strip()
-        print(f"ℹ️ GitHub origin/main 已是最新（{sha}），检查本地工作区差异……")
+        new_sha = old_sha
+        print(f"ℹ️ GitHub origin/main 已是最新（{new_sha[:7]}），检查本地缺失的新文件……")
 
-    # Compare clean repo files against dest_root
+    # Determine candidate repo files:
+    # - If new commits were pulled and not --all, ONLY sync files actually modified/added in those commits
+    #   (protects unrelated local Obsidian study progress and unsaved local edits!).
+    # - If already up to date (behind == 0) and not --all, only copy files that exist on GitHub but are missing locally.
     plan: list[tuple[Path, Path, str]] = []
     for p in sorted(REPO_ROOT.rglob("*")):
         if not p.is_file():
@@ -322,8 +329,12 @@ def cmd_pull(dry_run: bool = False, target: str | None = None, local_root: Path 
             continue
         if norm_target and not (rel == norm_target or rel.startswith(norm_target + "/")):
             continue
+        if not sync_all and changed_in_pull is not None and rel not in changed_in_pull:
+            continue
         dst = dest_root / Path(rel)
         if dst.exists():
+            if not sync_all and changed_in_pull is None:
+                continue
             if _sha256_file(p) == _sha256_file(dst):
                 continue
             action = "overwrite"

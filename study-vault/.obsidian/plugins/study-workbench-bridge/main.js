@@ -2295,6 +2295,12 @@ module.exports = class StudyWorkbenchBridge extends Plugin {
       callback: () => new StudyImportModal(this.app, this).open()
     });
 
+    this.addCommand({
+      id: "pull-study-from-github",
+      name: "Pull latest study files from GitHub (two-way sync)",
+      callback: () => this.pullFromGitHub()
+    });
+
     this.app.workspace.onLayoutReady(() => {
       if (this.app.workspace.getLeavesOfType(VIEW_TYPE_COMPANION).length === 0) {
         this.activateCompanionView();
@@ -3010,6 +3016,50 @@ module.exports = class StudyWorkbenchBridge extends Plugin {
     };
   }
 
+  async pullFromGitHub(btnEl = null, dashContainer = null) {
+    if (this._githubPullRunning) {
+      new Notice("⏳ 正在从 GitHub 拉取中，请稍候……");
+      return;
+    }
+    const wsRoot = this.getWorkspaceRoot();
+    const syncScript = path.join(wsRoot, "projects", "personal-ai-study-workbench", "sync_from_local.py");
+    if (!fs.existsSync(syncScript)) {
+      new Notice(`❌ 找不到同步脚本：${syncScript}`, 6000);
+      return;
+    }
+    this._githubPullRunning = true;
+    const origText = btnEl ? btnEl.textContent : "";
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.setText("⏳ 拉取中...");
+    }
+    new Notice("⏳ 正在从 GitHub 拉取最新学习文件……", 3000);
+    try {
+      const pyExe = resolvePythonExe(wsRoot);
+      const res = await this.runSpawnAsync(pyExe, ["-X", "utf8", syncScript, "--pull"], { allowNonZeroExit: true });
+      const out = `${res.stdout || ""}\n${res.stderr || ""}`.trim();
+      const lines = out.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      const highlight = [...lines].reverse().find((l) => l.startsWith("✅") || l.startsWith("⚠️") || l.startsWith("❌")) || lines[lines.length - 1] || "同步完成";
+      if (res.code === 0) {
+        new Notice(highlight, 6000);
+        this.scheduleDashboardRefresh();
+        if (dashContainer) {
+          setTimeout(() => this.renderDashboardInto(dashContainer), 600);
+        }
+      } else {
+        new Notice(`❌ GitHub 拉取失败：${highlight}`, 8000);
+      }
+    } catch (err) {
+      new Notice(`❌ GitHub 拉取异常：${err.message || err}`, 8000);
+    } finally {
+      this._githubPullRunning = false;
+      if (btnEl) {
+        btnEl.disabled = false;
+        btnEl.setText(origText || "☁️ 拉取 GitHub");
+      }
+    }
+  }
+
   scheduleDashboardRefresh() {
     clearTimeout(this.dashboardRefreshTimer);
     this.dashboardRefreshTimer = setTimeout(() => {
@@ -3048,6 +3098,10 @@ module.exports = class StudyWorkbenchBridge extends Plugin {
     const btnImport = topActions.createEl("button", { cls: "swb-mini-btn swb-mini-primary", text: "📥 导入" });
     btnImport.addEventListener("click", () => {
       new StudyImportModal(this.app, this).open();
+    });
+    const btnGitHubPull = topActions.createEl("button", { cls: "swb-mini-btn", text: "☁️ 拉取 GitHub" });
+    btnGitHubPull.addEventListener("click", () => {
+      this.pullFromGitHub(btnGitHubPull, container);
     });
     const btnRefresh = topActions.createEl("button", { cls: "swb-mini-btn", text: "🔄 刷新看板" });
     btnRefresh.addEventListener("click", () => {
