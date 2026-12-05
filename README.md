@@ -90,10 +90,15 @@ python pipeline/intake.py "https://example.com/article"
 
 ---
 
-## 四、一键存档与安全回档（版本控制速查）
+## 四、双向同步、一键存档与安全回档（Antigravity ⇄ GitHub ⇄ Gemini）
 
+- **把 Gemini / 远端在 GitHub 上改完的新内容安全拉回本地（覆盖前自动备份，永不碰密钥/运行态）**：
+  ```bash
+  python sync_from_local.py --pull --dry-run   # 先预览差异
+  python sync_from_local.py --pull             # 正式拉回本地工作区
+  ```
 - **查看可用存档点**：`python sync_from_local.py --history`
-- **改完一键同步 + 脱敏校验 + 提交 + 推送 GitHub**：
+- **改完一键同步 + 冲突检查 + 脱敏校验 + 提交 + 推送 GitHub**：
   ```bash
   python sync_from_local.py --save "本次修改说明"
   ```

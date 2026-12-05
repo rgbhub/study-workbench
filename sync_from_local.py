@@ -243,6 +243,17 @@ def _git(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
 
 
 def cmd_save(message: str | None, push: bool = True) -> int:
+    if push:
+        fetch_res = _git("fetch", "origin", "main", check=False)
+        if fetch_res.returncode == 0:
+            behind_res = _git("rev-list", "--count", "HEAD..origin/main", check=False)
+            behind = int((behind_res.stdout or "0").strip() or "0")
+            if behind > 0:
+                raise SystemExit(
+                    f"⚠️ 远端 GitHub (origin/main) 有 {behind} 个新提交（可能是 Gemini 或其他端刚改的）尚未拉回！\n"
+                    "请先运行 `python sync_from_local.py --pull` 安全拉回本地后再执行 `--save`，避免覆盖远端修改。"
+                )
+
     sync()
     run_security_audit()
     st = _git("status", "--porcelain")
@@ -267,6 +278,86 @@ def cmd_save(message: str | None, push: bool = True) -> int:
         print(f"🚀 已推送到 GitHub origin/main（{sha}）")
     else:
         print("ℹ️ 已跳过远端推送（--no-push）。")
+    return 0
+
+
+def cmd_pull(dry_run: bool = False, target: str | None = None, local_root: Path | None = None) -> int:
+    """从 GitHub origin/main 拉取最新提交（如 Gemini 远程 MCP 写入的改动）并安全同步回本地工作区。"""
+    dest_root = (local_root or LOCAL_ROOT).resolve()
+    norm_target = target.replace("\\", "/").strip("/") if target else None
+    if norm_target and (
+        ".." in norm_target.split("/")
+        or (norm_target.startswith(".") and norm_target != ".agents" and not norm_target.startswith(".agents/"))
+    ):
+        raise SystemExit(f"❌ 非法拉取路径: {target}")
+
+    _git("fetch", "origin", "main")
+    behind_res = _git("rev-list", "--count", "HEAD..origin/main", check=False)
+    behind = int((behind_res.stdout or "0").strip() or "0")
+    if behind > 0:
+        pull_res = _git("pull", "--ff-only", "origin", "main", check=False)
+        if pull_res.returncode != 0:
+            raise SystemExit(
+                "❌ 无法自动 fast-forward 拉取 origin/main（本地镜像仓库可能有未合并提交）。\n"
+                f"Git 输出：{pull_res.stderr.strip()}"
+            )
+        sha = _git("rev-parse", "--short", "HEAD").stdout.strip()
+        print(f"⬇️ 已从 GitHub 拉取 {behind} 个新提交，当前版本：{sha}")
+    else:
+        sha = _git("rev-parse", "--short", "HEAD").stdout.strip()
+        print(f"ℹ️ GitHub origin/main 已是最新（{sha}），检查本地工作区差异……")
+
+    # Compare clean repo files against dest_root
+    plan: list[tuple[Path, Path, str]] = []
+    for p in sorted(REPO_ROOT.rglob("*")):
+        if not p.is_file():
+            continue
+        rel = p.relative_to(REPO_ROOT).as_posix()
+        parts = rel.split("/")
+        if parts[0] in {".git", "README.md", "sync_from_local.py", ".gitignore", "LICENSE"} or rel in PRESERVE_TOP:
+            continue
+        if p.name in NEVER_OVERWRITE_LOCAL or ".workbench" in parts:
+            continue
+        if norm_target and not (rel == norm_target or rel.startswith(norm_target + "/")):
+            continue
+        dst = dest_root / Path(rel)
+        if dst.exists():
+            if _sha256_file(p) == _sha256_file(dst):
+                continue
+            action = "overwrite"
+        else:
+            action = "create"
+        plan.append((p, dst, action))
+
+    if not plan:
+        print("✅ 本地工作区与 GitHub 最新版本完全一致，无需改动。")
+        return 0
+
+    print(f"📥 待同步回本地（{dest_root}，共 {len(plan)} 个文件）：")
+    for _, dst, action in plan[:30]:
+        print(f"  [{action:9s}] {dst.relative_to(dest_root)}")
+    if len(plan) > 30:
+        print(f"  ... 其余 {len(plan) - 30} 个文件已省略")
+
+    if dry_run:
+        print("\nℹ️ 当前为预览模式（--dry-run，未写入本地）。去掉 --dry-run 即可正式拉回。")
+        return 0
+
+    backup_dir = dest_root / ".rollback-backups" / f"pull_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+    backed = 0
+    for src, dst, _ in plan:
+        rel = dst.relative_to(dest_root)
+        if dst.exists():
+            bkp = backup_dir / rel
+            bkp.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(dst, bkp)
+            backed += 1
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
+
+    print(f"✅ 已安全同步 {len(plan)} 个文件到本地工作区（密钥、data.json、.env、.workbench 均保持原样）！")
+    if backed:
+        print(f"🛡️ 被覆盖的 {backed} 个本地旧文件已自动备份至：{backup_dir}")
     return 0
 
 
@@ -355,18 +446,26 @@ def cmd_restore(commit: str, target: str | None, apply: bool, local_root: Path |
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Study Workbench GitHub mirror sync, one-click save, and safe rollback")
+    ap = argparse.ArgumentParser(description="Study Workbench GitHub two-way sync, one-click save, and safe rollback")
     ap.add_argument("--save", nargs="?", const="", metavar="MSG", help="同步本地改动 + 安全审计 + git commit + git push")
+    ap.add_argument("--pull", action="store_true", help="从 GitHub origin/main 拉取最新改动并安全同步回本地工作区（覆盖前自动备份）")
+    ap.add_argument("--dry-run", action="store_true", help="配合 --pull：仅预览差异，不写入本地文件")
     ap.add_argument("--no-push", action="store_true", help="配合 --save：仅做本地 Git 存档提交，不推远端")
     ap.add_argument("--history", nargs="?", type=int, const=12, metavar="N", help="查看最近 N 个可回档存档点")
     ap.add_argument("--restore", metavar="COMMIT", help="安全预览或回档到指定 Git commit（默认预览，加 --apply 生效）")
-    ap.add_argument("--target", help="配合 --restore：只恢复指定子路径（如 pipeline/ 或 study-vault/...）")
+    ap.add_argument("--target", help="配合 --restore / --pull：只操作指定子路径（如 pipeline/ 或 study-vault/...）")
     ap.add_argument("--apply", action="store_true", help="确认执行 --restore 写入（覆盖前自动备份到 .rollback-backups/）")
     ap.add_argument("--local-root", help="可选：覆盖本地根目录（主要供隔离冒烟测试使用）")
     args = ap.parse_args()
 
     if args.history is not None:
         return cmd_history(args.history)
+    if args.pull:
+        return cmd_pull(
+            dry_run=args.dry_run,
+            target=args.target,
+            local_root=Path(args.local_root) if args.local_root else None,
+        )
     if args.restore:
         return cmd_restore(
             args.restore,
