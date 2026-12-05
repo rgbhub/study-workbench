@@ -314,7 +314,9 @@ def cmd_pull(dry_run: bool = False, target: str | None = None, local_root: Path 
             continue
         rel = p.relative_to(REPO_ROOT).as_posix()
         parts = rel.split("/")
-        if parts[0] in {".git", "README.md", "sync_from_local.py", ".gitignore", "LICENSE"} or rel in PRESERVE_TOP:
+        if parts[0] in {".git", "__pycache__", "README.md", "sync_from_local.py", ".gitignore", "LICENSE"} or rel in PRESERVE_TOP:
+            continue
+        if "__pycache__" in parts or p.suffix == ".pyc":
             continue
         if p.name in NEVER_OVERWRITE_LOCAL or ".workbench" in parts:
             continue
