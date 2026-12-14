@@ -6,6 +6,7 @@
 3. 工作台闭环字段合法性（courseKind / commonBlindspots <= 2 / readingNote）与零 Math.random。
 """
 import argparse
+import math
 from difflib import SequenceMatcher
 import json
 import re
@@ -41,28 +42,31 @@ PUNCT_RE = re.compile(r"[\s，,。\.、；;：:！？!\?—–\-“”\"'‘’�
 
 
 def load_domain_rules(pack_name: str = "") -> tuple[list[tuple[str, str]], list[str]]:
-    """按优先级加载：engine/domain_rules.json（云端打包态）→ packs/<pack>/pack.json（本地多包态）→ 合并全部 packs."""
+    """Explicit pack overrides local defaults; never silently substitute another pack."""
     homophones = list(DEFAULT_HOMOPHONE_MAP)
     suffixes = ["通道", "蛋白", "复合体", "分子", "离子", "模型", "误差", "参数", "分布", "矩阵", "方程", "皮层", "通路", "网络", "范式", "假说", "理论"]
 
     candidates = []
     bundled = BASE / "domain_rules.json"
-    if bundled.exists():
-        candidates.append(bundled)
-    elif pack_name:
+    if pack_name:
+        if pack_name not in ("bio","math","psych"):
+            raise ValueError("unknown pack")
         p = REPO_ROOT / "packs" / pack_name / "pack.json"
-        if p.exists():
-            candidates.append(p)
+        candidates.append(p if p.is_file() else bundled)
+    elif bundled.exists():
+        candidates.append(bundled)
     else:
-        packs_dir = REPO_ROOT / "packs"
-        if packs_dir.exists():
-            candidates.extend(sorted(packs_dir.glob("*/pack.json")))
+        candidates.extend(sorted((REPO_ROOT / "packs").glob("*/pack.json")))
+    if not candidates:
+        raise ValueError("domain rules missing")
 
     seen_h = {k for k, _ in homophones}
     seen_s = set(suffixes)
     for c in candidates:
         try:
             data = json.loads(c.read_text(encoding="utf-8"))
+            if pack_name and data.get("id") != pack_name:
+                raise ValueError("unexpected domain")
             for pair in data.get("homophoneMap", []):
                 if isinstance(pair, list) and len(pair) == 2 and pair[0] not in seen_h:
                     homophones.append((str(pair[0]), str(pair[1])))
@@ -71,8 +75,8 @@ def load_domain_rules(pack_name: str = "") -> tuple[list[tuple[str, str]], list[
                 if suf not in seen_s:
                     suffixes.append(str(suf))
                     seen_s.add(str(suf))
-        except Exception:
-            pass
+        except (ValueError, OSError) as exc:
+            raise ValueError("Invalid domain rules: "+c.name) from exc
     # Sort longer keys first so multi-char patterns replace before single chars
     homophones.sort(key=lambda kv: len(kv[0]), reverse=True)
     return homophones, suffixes
@@ -210,18 +214,41 @@ def check_timeline_data(tl: dict, homophones, vis_re) -> tuple[list[str], list[s
     floor = COMPLEXITY_FLOOR[comp]
     shots = tl.get("shots", [])
 
+    seen = set()
+    final = str(tl.get("timingMode", "")).startswith("local-gsv-")
+    bpm, fps = tl.get("bpm", 120), tl.get("fps", 30)
+    if type(bpm) not in (int, float) or not math.isfinite(bpm) or bpm<=0 or fps!=30 or abs(1800/bpm-round(1800/bpm))>1e-8 or bpm>1800:
+        errs.append("Use 30 fps and a positive BPM with whole frames per beat")
     if len(shots) < floor["min_shots"]:
         errs.append(f"shot count={len(shots)} < {floor['min_shots']} floor for {comp}")
 
     total_cn = 0
     for sh in shots:
-        sid = sh.get("shotId", "?")
-        beats = sh.get("beats", 0)
-        hold = sh.get("holdBeats", 1)
-        if not isinstance(beats, int) or not (4 <= beats <= 28):
-            errs.append(f"{sid}: beats={beats} must be int in [4, 28]")
-        if not isinstance(hold, int) or hold < 1:
-            errs.append(f"{sid}: holdBeats={hold} must be int >= 1")
+        sid = sh.get("shotId")
+        if not isinstance(sid,str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}",sid) or sid.casefold() in seen:
+            errs.append("Missing, invalid or duplicate shotId")
+            continue
+        seen.add(sid.casefold())
+        beats,hold=sh.get("beats",0),sh.get("holdBeats",1)
+        if type(beats) is not int or beats < 4 or (beats>28 and not final):
+            errs.append(f"{sid}: invalid beats")
+            continue
+        if beats > 28:
+            warns.append(f"{sid}: long calibrated shot, review pacing")
+        if type(hold) is not int or not 1<=hold<beats:
+            errs.append(f"{sid}: require 1 <= holdBeats < beats")
+        cue_ids=[c.get("id") for c in sh.get("cues",[]) if isinstance(c,dict)]
+        if len(set(map(str,cue_ids)))!=len(cue_ids):
+            errs.append(f"{sid}: duplicate cue ID")
+        for sx in sh.get("sfx",[]):
+            if not isinstance(sx,dict) or not isinstance(sx.get("id"),str) or not sx["id"].strip():
+                errs.append(f"{sid}: invalid sfx id")
+                continue
+            if "atCue" in sx and sx["atCue"] not in cue_ids:
+                errs.append(f"{sid}: missing sfx cue")
+            r=sx.get("atRatio",0)
+            if type(r) not in (int,float) or not 0<=r<=1:
+                errs.append(f"{sid}: invalid sfx ratio")
         raw_tts = str(sh.get("ttsText", ""))
         raw_sub = str(sh.get("subtitleText", ""))
         tts_t = (raw_tts or raw_sub).strip()

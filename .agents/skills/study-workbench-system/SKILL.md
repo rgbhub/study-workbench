@@ -54,7 +54,7 @@ description: Personal AI Study Workbench（学习工作台 v3）全栈系统全�
 
 | 工具 / 规范 | 权威路径 | 用途与常用命令 |
 |---|---|---|
-| **云端 AI 单一总指挥入口** | `d:\agent\AGENTS.md` + `d:\agent\pipeline\specs\01..04.md` | 发 GitHub 地址 + `source.md` 给云端 AI；先读 1 页 30 秒四路分诊，按需深读 1 份精简规范，最终输出 `===WB_FILE: ...===` 或 `.zip` 成品包。 |
+| **云端 AI 单一总指挥入口** | `d:\agent\projects\personal-ai-study-workbench\AGENTS.md` + `d:\agent\pipeline\specs\01..04.md` | 发 GitHub 地址 + `source.md` 给云端 AI；先读 1 页 30 秒四路分诊，按需深读 1 份精简规范，最终输出 `===WB_FILE: ...===` 或 `.zip` 成品包。 |
 | **全格式原始资料导入器** | `d:\agent\pipeline\intake.py`（+ `adapters/`） | 自动识别 PDF(含扫描检测与可选 `marker` OCR)/PPTX/DOCX/EPUB/MD + Web URL + B站/YouTube/抖音/MP4（PyAV 封装 + `faster-whisper` 字幕 + 关键帧），输出干净 `source.md` 与 `intake_manifest.json`。 |
 | **统一回流接包落盘器** | `d:\agent\pipeline\receive.mjs`（+ 驾驶舱 `📥 导入` 弹窗） | 接收 `.zip` / 目录 / `--stdin` 多文件块或单篇 YAML 笔记，**无损合并保留已学 `status`/`blindspots`/手写笔记**，自动跑 `validate_text_course.mjs` 与重建 `02_Concepts/00_概念索引.md`。 |
 | **原子概念卡转换器** | `d:\agent\pipeline\adapters\concept_cards.py` | 兼容将旧版 `.cards.md` 或 JSON 概念卡洗入 `study-vault/02_Concepts/` 并刷新 `00_概念索引.md`。 |
@@ -95,7 +95,7 @@ description: Personal AI Study Workbench（学习工作台 v3）全栈系统全�
   - 原生 `fetch(..., { stream: true })` SSE 增量打字机渲染（节流 ~90ms 就地刷新当前气泡）+ 非流式 JSON 自动降级 + 等待秒数计时；
   - **防锁死三保险**：60 秒空闲超时自动中止 + 发送按钮生成中切换为红色 `⏹ 停止` 一键解锁 + 点击 `清空` 强制中止并复位 `isBusy`；
   - 设置页内置 `🔌 立即测试` 一键排查接口连通性与首包延迟；
-  - 配置读取顺序：`data.json` 优先，留空自动回退 `d:\agent\learning-lab-v2\.env`。
+  - 配置读取顺序：`data.json` 优先，留空自动回退 `d:\agent\study-local\.env`。
 - **6 个内置本地工具（限定工作区 `d:\agent`）**：
   1. `read_local_file` / 2. `list_local_dir` / 3. `append_to_active_note` / 4. `update_note_progress` / 5. `save_lesson_closure` / 6. `resolve_blindspot`。
 
@@ -131,6 +131,8 @@ node "d:\agent\study-vault\_scripts\read_study_context.mjs"
 | `ccn-8week-roadmap` | 零基础计算认知 8 周通关 | text (8 课 + 3 参考) | `skill` | `teal` | 个人学习地图重构 + 可运行脚本 |
 | `motor-adaptation-foundations` | 零基础计算认知：运动适应双系统（基础速通版） | text (8 课) | `knowledge` | `teal` | Stage 1 全 8 课低阻力速通版（L01–L08 互链进阶版） |
 | `motor-adaptation-advanced` | 计算认知进阶：运动适应双系统（硬核建模与复试版） | text (8 课) | `knowledge` | `amber` | Stage 2 全 8 课硬核公式/实证/红队与复试版（L01–L08） |
+| `ai-solo-trade` | AI 一人外贸零基础伴读课（12 课） | text (12 课) | `knowledge` | `amber` | Stage 1 外贸小白零基础伴读课 + 4 课工具手把手说明 |
+| `ai-solo-trade-s2` | AI 一人外贸实战排雷课 · 第二季（7 课） | text (7 课) | `knowledge` | `teal` | Stage 2 实战升级排雷课（Tri-chroma 单品聚焦/1688 验厂/真实毛利率/迪拜六段式 CRM/FCA·DAP 迪拜税/2026 合规） |
 
 ---
 
@@ -158,3 +160,4 @@ node "d:\agent\study-vault\_scripts\read_study_context.mjs"
 - **2026-12-02 (v3.5)**：完成 `study-video-studio` 去 AI 卡片味与零大段文字电影化大升级（新增 `gsap 3.15.1`/`@remotion/paths`/`@remotion/noise`、通用 4 层 14 核 + 6 逻辑模板、`ThemeTokenContext` 三科换肤、`showSubtitle` 开关、词语力学与极简 3 页云端卡、去框 `Math-Demo-E01`/`Psych-Demo-E01` 实渲验片），沉淀原厂真片放映厅（`workspace/upstream_showcases/`）与双模云端 `.zip` 打包（`dist/` 合体版 3 包 + `dist/split/` 通用/学科拆分版 4 包，全量解包冒烟通过）。
 - **2026-12-03 (v4.0)**：将「原始资料导入 → 云端/本地智能处理 → Obsidian 知识库落盘」全面合并为一体化标准工作台：新增根目录 `AGENTS.md` 云端四路总路由、全格式统一抽取器 `pipeline/intake.py`（PDF 扫描检测与跨环境 OCR 委托 / PPTX / DOCX / EPUB / 网页 / B站·YT·抖音·MP4）、无损接包校验器 `pipeline/receive.mjs`、原子概念卡转换器 `concept_cards.py`（写入首批 `02_Concepts/` 示范卡片）、一体化调度 Skill `study-ingest` 与 Obsidian 驾驶舱双模「📥 导入」弹窗，并清零插件与脚本中的写死用户绝对路径，实现可移植公开仓库闭环。
 - **2026-12-05 (v4.1)**：新增 Windows 适配版 `vibe-learning` Skill（`d:\agent\.agents\skills\vibe-learning\`，自动复用工作台流式 API），并将核心「Vibe 图解引擎 + 树状分叉追问」原生融入 Obsidian 插件 `study-workbench-bridge` 右侧 `StudyCompanionView`：修复 AI 伴读回答文字无法划选（`user-select: text`），新增 `🎨 图解模式` 开关、`🎨 画图讲透` 快捷芯片、划词 `🎨 画图讲`、流式分步 SVG 卡片（上一步/下一步 + 全屏灯箱放大 + 亮/暗主题自适应 + XSS/ID 清洗）、`🔄 复述纠偏`（费曼可视化缺口对比图）、`📌 图解存入笔记`，以及气泡内划词 `🌿 分叉追问` / `🎨 分叉画图`、顶部面包屑导航与 `🗺️ 问答树` 多分支自由切换。
+- **2026-12-14**：补充登记 `ai-solo-trade`（第一季 12 课）并新增实战续篇 `ai-solo-trade-s2`（《AI 一人外贸实战排雷课 · 第二季》，7 课 `kind: knowledge`，`validate_text_course.mjs` 全量 0 报错 0 警告），衔接 Tri-chroma 真实实战进度与红队排雷结论。

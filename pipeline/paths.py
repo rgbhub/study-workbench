@@ -100,7 +100,7 @@ def find_python_for_module(module_name: str) -> str | None:
 
     for rel in (
         WORKBENCH_ROOT / ".venv",
-        WORKBENCH_ROOT / "learning-lab-v2" / ".venv",
+    
         PIPELINE_DIR / ".venv",
     ):
         exe = rel / ("Scripts/python.exe" if os.name == "nt" else "bin/python")

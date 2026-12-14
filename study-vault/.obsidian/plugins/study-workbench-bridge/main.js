@@ -3402,7 +3402,7 @@ module.exports = class StudyWorkbenchBridge extends Plugin {
     if (!this.settings.envFallbackPath || !fs.existsSync(this.settings.envFallbackPath)) {
       const candidates = [
         path.join(this.settings.workspaceRoot, ".env"),
-        path.join(this.settings.workspaceRoot, "learning-lab-v2", ".env")
+        path.join(this.settings.workspaceRoot, "study-local", ".env")
       ];
       const hit = candidates.find((p) => fs.existsSync(p));
       if (hit) this.settings.envFallbackPath = hit;
@@ -3418,7 +3418,7 @@ module.exports = class StudyWorkbenchBridge extends Plugin {
     const apiKey = this.settings.apiKey || env.DEEPSEEK_API_KEY || env.OPENAI_API_KEY || "";
     const apiBaseUrl = (this.settings.apiBaseUrl || env.LLM_BASE_URL || "https://api.deepseek.com/v1").replace(/\/+$/, "");
     const model = this.settings.model || env.LLM_MODEL || "deepseek-chat";
-    const source = this.settings.apiKey ? "插件设置" : (env.DEEPSEEK_API_KEY ? "learning-lab-v2/.env" : "未设置");
+    const source = this.settings.apiKey ? "插件设置" : (env.DEEPSEEK_API_KEY ? "study-local/.env" : "未设置");
     return { apiKey, apiBaseUrl, model, source };
   }
 

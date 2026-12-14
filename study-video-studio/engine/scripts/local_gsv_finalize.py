@@ -6,6 +6,9 @@
 2. fast-remux : 读取云端已渲染好的无声/脉冲预览 MP4 → 按每镜新旧拍数智能延展镜尾静止帧/温和变速 → PyAV 秒级重封装真声（免开 Chrome）
 """
 import argparse
+import hashlib
+import re
+import validate_episode as validation
 import copy
 import fractions
 import json
@@ -194,9 +197,7 @@ def ensure_local_node_modules():
     nm = BASE_ROOT / "node_modules"
     if nm.exists():
         return
-    donor = Path(r"D:\agent\V11_子代理全流程总包_V3.0\_shared_公共资产与底座\Remotion_工程底座\node_modules")
-    if donor.exists():
-        subprocess.run(["cmd", "/c", "mklink", "/J", str(nm), str(donor)], check=True)
+    raise RuntimeError("Restore dependencies inside the active engine; frozen V11 is never linked")
 
 
 def render_mode_rerender(ep_id: str, total_frames: int, fps: int, mix_wav: Path, out_mp4: Path):
@@ -226,6 +227,8 @@ def render_mode_rerender(ep_id: str, total_frames: int, fps: int, mix_wav: Path,
     subprocess.run(cmd, cwd=str(BASE_ROOT), env=env, check=True)
 
     png_files = sorted(seq_dir.glob("*.png"))
+    if len(png_files)!=total_frames:
+        raise RuntimeError("Unexpected frame count; refusing to publish")
     if not png_files:
         raise RuntimeError(f"未在 {seq_dir} 找到渲染序列帧 PNG")
 
@@ -290,6 +293,32 @@ def render_mode_fast_remux(silent_mp4: Path, old_shots: list[dict], new_shots: l
     mux_frames_iter_with_wav((src_frames[i] for i in fmap), len(fmap), fps, mix_wav, out_mp4)
 
 
+def sha256_of(p):
+    h=hashlib.sha256()
+    with p.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1048576), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def publish_manifest(video, script, tl, pack, preset, script_hash):
+    import av
+    if sha256_of(script)!=script_hash:
+        raise RuntimeError("Script changed during rendering")
+    with av.open(str(video),mode="r") as container:
+        v,a=container.streams.video[0],container.streams.audio[0]
+        if (v.width,v.height,v.average_rate)!=(1920,1080,30) or v.frames!=tl["totalFrames"]:
+            raise RuntimeError("Final stream does not match calibrated frames")
+        if abs(float(a.duration*a.time_base)-tl["totalSec"])>1/30:
+            raise RuntimeError("Audio duration mismatch")
+    data={"schema":"wb.final.v1","episodeId":tl["episodeId"],"pack":pack,"preset":preset,
+          "video":video.name,"videoSha256":sha256_of(video),"scriptSha256":script_hash,
+          "timeline":tl}
+    with tempfile.NamedTemporaryFile(dir=video.parent,delete=False,mode="w",encoding="utf-8") as out:
+        json.dump(data,out,ensure_ascii=False,indent=2)
+    os.replace(out.name,video.parent/"final_manifest.json")
+
+
 def main():
     ap = argparse.ArgumentParser(description="V11 V5.0 本地 gsv-tts 配音与双模合片引擎")
     ap.add_argument("--episode", required=True, help="分集号，如 Ch05-E04 或 Demo-E01")
@@ -300,10 +329,13 @@ def main():
     ap.add_argument("--silent-mp4", default="", help="fast-remux 模式输入云端预览 MP4 路径")
     ap.add_argument("--reuse-vo", action="store_true", default=True, help="默认复用未改动台词的已合成干声")
     ap.add_argument("--no-reuse-vo", action="store_false", dest="reuse_vo")
+    ap.add_argument("--pack", choices=["math","bio","psych"])
     args = ap.parse_args()
 
     ep_id = args.episode
     chapter = args.chapter or (ep_id.split("-")[0] if "-" in ep_id else "Workspace")
+    if not all(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}",x) for x in [ep_id,chapter,args.preset]) or args.preset.casefold()=="preview":
+        raise ValueError("invalid episode/chapter/preset")
     tl_path = BASE_ROOT / "src" / "episodes" / ep_id / "timeline.json"
     if not tl_path.exists():
         raise RuntimeError(f"未找到分集 timeline.json: {tl_path}")
@@ -319,6 +351,27 @@ def main():
     old_shots = copy.deepcopy(tl_before.get("shots", []))
     fps = int(tl_before.get("fps", 30))
 
+    script=ws_ep_dir / "01_文稿" / "04_script.json"
+    doc=json.loads(script.read_text(encoding="utf-8-sig"))
+    script_hash=sha256_of(script)
+    pack=args.pack or doc.get("pack")
+    if not pack or pack!=doc.get("pack",pack) or tl_before.get("pack",pack)!=pack:
+        raise ValueError("Require matching --pack or 04_script.json pack")
+    if ep_id!=tl_before.get("episodeId") or ep_id!=doc.get("episodeId"):
+        raise ValueError("episode identity mismatch")
+    if args.render_mode!="audio-only":
+        import av
+        if args.render_mode=="rerender":
+            ensure_local_node_modules()
+            find_browser()
+        elif tl_before.get("bpm",120)!=120:
+            raise ValueError("fast-remux requires 120 BPM")
+    h,suffix=validation.load_domain_rules(pack)
+    vis=validation.make_visual_paren_re(suffix)
+    for obj,check in [(doc,validation.check_script_data),(tl_before,validation.check_timeline_data)]:
+        errors,_=check(obj,h,vis)
+        if errors:
+            raise ValueError("Preflight blocked: "+str(len(errors))+" errors; run validate_episode.py")
     synth_episode_gsv(tl_before, vo_raw_dir, args.preset, args.speed, args.reuse_vo)
 
     sync_res = sync_audio_and_mix.build_from_timeline(
@@ -341,6 +394,8 @@ def main():
         cand_mp4 = Path(args.silent_mp4) if args.silent_mp4 else (ws_ep_dir / "04_成片交付" / f"V11_{ep_id}_preview_1080p30.mp4")
         render_mode_fast_remux(cand_mp4, old_shots, tl_after["shots"], fps, mix_wav, out_mp4)
 
+    if args.render_mode!="audio-only":
+        publish_manifest(out_mp4,script,tl_after,pack,args.preset,script_hash)
     print(json.dumps({
         "ok": True,
         "episodeId": ep_id,

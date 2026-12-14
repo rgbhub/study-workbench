@@ -343,7 +343,12 @@ function run() {
       } else if (inp.toLowerCase().endsWith(".zip")) {
         tempUnzipDir = fs.mkdtempSync(path.join(os.tmpdir(), "wb_recv_"));
         const pyExe = resolvePythonExe();
-        execFileSync(pyExe, ["-m", "zipfile", "-e", inp, tempUnzipDir], { stdio: "pipe" });
+        const safeZipHelper = path.join(PIPELINE_DIR, "receive_zip.py");
+        if (fs.existsSync(safeZipHelper)) {
+          execFileSync(pyExe, ["-X", "utf8", safeZipHelper, inp, tempUnzipDir], { stdio: "pipe" });
+        } else {
+          execFileSync(pyExe, ["-m", "zipfile", "-e", inp, tempUnzipDir], { stdio: "pipe" });
+        }
         // Unwrap single top-level directory inside zip if present
         const entries = fs.readdirSync(tempUnzipDir).filter((e) => e !== "__MACOSX");
         const baseDir = entries.length === 1 && fs.statSync(path.join(tempUnzipDir, entries[0])).isDirectory()
@@ -378,6 +383,8 @@ function run() {
       landed.push(extRes);
     }
 
+    // Preflight plan ALL items first (all-or-nothing path & merge validation before writing a single byte)
+    const writePlan = [];
     for (const item of items) {
       const dest = resolveSafeDestination(item.relPath, vaultRoot, studioRoot);
       const isText = typeof item.content === "string" || /\.(md|txt|json|ts|tsx|py|mjs|js|css)$/i.test(dest.absPath);
@@ -392,7 +399,10 @@ function run() {
         finalContent = mergeWithExistingNote(existingRaw, textVal);
         merged = true;
       }
+      writePlan.push({ item, dest, isText, finalContent, merged });
+    }
 
+    for (const { item, dest, isText, finalContent, merged } of writePlan) {
       if (!dryRun) {
         fs.mkdirSync(path.dirname(dest.absPath), { recursive: true });
         if (isText) fs.writeFileSync(dest.absPath, finalContent, "utf8");

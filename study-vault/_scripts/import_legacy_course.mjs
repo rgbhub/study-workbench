@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Import a legacy text course from learning-lab-v2/knowledge/<course> into study-vault.
+ * Import a legacy text course from 历史学习资料/课程资料/<course> into study-vault.
  * Usage:
  *   node import_legacy_course.mjs --course mei-hua-yi-shu --title "梅花易数"
  */
@@ -22,7 +22,7 @@ for (let i = 2; i < process.argv.length; i++) {
 
 const courseId = args.course;
 const courseTitle = args.title || courseId;
-const legacyRoot = args.from || path.join(WORKBENCH_ROOT, "learning-lab-v2", "knowledge", courseId || "");
+const legacyRoot = args.from || path.join(DEFAULT_VAULT_ROOT, "历史学习资料", "课程资料", courseId || "");
 const vaultRoot = args.vault || DEFAULT_VAULT_ROOT;
 const dst = path.join(vaultRoot, "01_Courses", courseId);
 

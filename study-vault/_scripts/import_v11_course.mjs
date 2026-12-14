@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 /**
  * V11 Course Importer for Obsidian Study Workbench
- * Usage:
- *   node import_v11_course.mjs --course bio-ch04 --title "细胞生物学 · Ch04 物质的跨膜运输" --v11 "d:\agent\tmp\ch04\_workspace_产物交付区\Ch04" --videos "d:\agent\bio-voice\Ch04"
+ * New courses only; --dry-run; legacy uses --legacy --videos DIR.
  */
 import fs from "fs";
 import path from "path";
@@ -47,15 +46,76 @@ const courseId = args.course;
 const courseTitle = args.title || courseId;
 const v11Dir = args.v11;
 const videosDir = args.videos;
-
-if (!courseId || !v11Dir || !videosDir) {
-  console.error("Usage: node import_v11_course.mjs --course <id> --title <title> --v11 <v11Dir> --videos <videosDir>");
-  process.exit(1);
+import {createHash} from "node:crypto";
+const legacy=args.legacy===true;
+const safeId=x=>typeof x==="string"&&/^[\p{L}\p{N}][\p{L}\p{N}_.-]{0,99}$/u.test(x)
+  && !x.endsWith(".") && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(x);
+if (!safeId(courseId)||typeof v11Dir!=="string"||legacy!==(typeof videosDir==="string")||args.overwrite||args.force)
+  throw new Error("Require --course NEW_ID --v11 CHAPTER; legacy only: --legacy --videos DIR");
+const base=path.resolve(vaultRoot,"01_Courses"),finalCourse=path.join(base,courseId);
+const stat=p=>fs.lstatSync(p,{throwIfNoEntry:false});
+const dir=p=>stat(p)?.isDirectory();
+function readJson(p) {
+  if(!stat(p)?.isFile()) throw new Error("Missing regular "+path.basename(p));
+  return JSON.parse(fs.readFileSync(p,"utf8").replace(/^\uFEFF/,""));
 }
-
-const courseDir = path.join(vaultRoot, "01_Courses", courseId);
-fs.mkdirSync(courseDir, { recursive: true });
-
+function digest(p) {
+  const h=createHash("sha256"),buf=Buffer.alloc(1024*1024),fd=fs.openSync(p,"r");
+  try{for(;;){const n=fs.readSync(fd,buf,0,buf.length,null);if(!n)break;h.update(buf.subarray(0,n));}}
+  finally{fs.closeSync(fd);}
+  return h.digest("hex");
+}
+if(!dir(vaultRoot)||(stat(base)&&!dir(base))||stat(finalCourse))
+  throw new Error("Unsafe target or course already exists. Choose a NEW course ID.");
+const epDirs=fs.readdirSync(v11Dir,{withFileTypes:true}).filter(x=>x.isDirectory()&&!x.name.startsWith("00_")
+  &&stat(path.join(v11Dir,x.name,"01_文稿"))).map(x=>x.name).sort();
+if(!epDirs.length||!epDirs.every(safeId))throw new Error("No valid episode folders");
+function load(epId){
+  const epPath=path.resolve(v11Dir,epId), script=path.join(epPath,"01_文稿","04_script.json");
+  const scriptData=readJson(script),dest=path.join(epPath,"04_成片交付");
+  if(scriptData.episodeId!==epId)throw new Error(epId+": script ID mismatch");
+  let videoAbsPath,timelineData;
+  const manifest=path.join(dest,"final_manifest.json");
+  if(!legacy){
+    if(!dir(dest))throw new Error(epId+": missing delivery directory");
+    const m=readJson(manifest);
+    if(m.schema!=="wb.final.v1"||m.episodeId!==epId||!safeId(m.preset)||m.preset.toLowerCase()==="preview"
+      ||m.video!==epId+"_"+m.preset+"_1080p30.mp4"||(scriptData.pack&&m.pack!==scriptData.pack)
+      ||m.scriptSha256!==digest(script))throw new Error(epId+": invalid or stale manifest");
+    videoAbsPath=path.join(dest,m.video);
+    if(!stat(videoAbsPath)?.isFile()||!stat(videoAbsPath).size||digest(videoAbsPath)!==m.videoSha256)
+      throw new Error(epId+": MP4 absent or changed");
+    timelineData=m.timeline;
+    const note=path.join(epPath,"01_文稿","reading_note.md");
+    if(!stat(note)?.isFile()||!fs.readFileSync(note,"utf8").replace(/^\uFEFF/,"").replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/,"").trim())
+      throw new Error(epId+": missing reading_note.md");
+  }else{
+    if(stat(manifest))throw new Error(epId+": legacy cannot bypass final manifest");
+    const ds=[path.resolve(videosDir),path.resolve(videosDir,epId,"04_成片交付")];
+    const files=ds.filter(dir).flatMap(d=>fs.readdirSync(d).filter(f=>f.startsWith(epId+"_")
+      &&/^[\w.-]+_1080p30\.mp4$/i.test(f.slice(epId.length+1))&&!/preview|silent|draft/i.test(f)).map(f=>path.join(d,f)));
+    if(files.length!==1||!stat(files[0])?.isFile()||!stat(files[0]).size)throw new Error(epId+": missing/ambiguous legacy MP4");
+    videoAbsPath=files[0];
+    const eng=path.resolve(v11Dir,"../../engine/src/episodes",epId,"timeline.json");
+    timelineData=readJson(stat(eng)?eng:path.join(epPath,"02_导演与时间轴","timeline.json"));
+  }
+  const t=timelineData,ids=new Set();
+  if(t?.episodeId!==epId||t.fps!==30||!(Number.isFinite(t.bpm)&&t.bpm>0)||!String(t.timingMode).startsWith("local-gsv-")
+    ||!t.shots?.length||!t.shots.every(sh=>safeId(sh.shotId)&&!ids.has(sh.shotId)&&ids.add(sh.shotId)
+      &&Number.isInteger(sh.beats)&&sh.beats>0&&Number.isInteger(sh.holdBeats??1)
+      &&(sh.holdBeats??1)>=0&&(sh.holdBeats??1)<sh.beats))throw new Error(epId+": invalid final axis");
+  const sec=t.shots.reduce((a,sh)=>a+sh.beats,0)*60/t.bpm;
+  if(!Number.isFinite(t.totalSec)||Math.abs(t.totalSec-sec)>1/30||Math.round(sec*30)!==t.totalFrames)
+    throw new Error(epId+": timebase mismatch");
+  return {epId,epPath,scriptData,timelineData,videoAbsPath};
+}
+const lessons=epDirs.map(load);
+if(args["dry-run"]){
+  console.log(JSON.stringify({ok:true,dryRun:true,legacy,episodes:lessons.length}));process.exit(0);
+}
+// Stage first; if formatting fails inspect hidden staging, never overwrite existing courses.
+fs.mkdirSync(base,{recursive:true});
+const courseDir=fs.mkdtempSync(path.join(base,".v11-stage-"));
 // 1. Format & import chapter knowledge base into Human + AI reading format
 const kbSrc = path.join(v11Dir, "00_整章知识库");
 const kbDst = path.join(courseDir, "00_知识库");
@@ -74,37 +134,15 @@ if (fs.existsSync(planSrc)) {
 }
 const epCardsMap = getEpisodeCardHeadingsMap({ kbDstDir: kbDst, planFile: planSrc });
 
-// 2. Scan videos
-const videoFiles = fs.existsSync(videosDir)
-  ? fs.readdirSync(videosDir).filter((f) => f.toLowerCase().endsWith(".mp4"))
-  : [];
-
-// 3. Scan episode dirs
-const epDirs = fs
-  .readdirSync(v11Dir, { withFileTypes: true })
-  .filter((d) => d.isDirectory() && !d.name.startsWith("00_"))
-  .map((d) => d.name)
-  .sort();
-
 const episodesSummary = [];
 let detectedCourseKind = args.kind === "skill" ? "skill" : (args.kind === "knowledge" ? "knowledge" : "");
 
-for (const epId of epDirs) {
-  const epPath = path.join(v11Dir, epId);
-  const scriptFile = path.join(epPath, "01_文稿", "04_script.json");
-  const timelineFile = path.join(epPath, "02_导演与时间轴", "timeline.json");
-
-  const scriptData = fs.existsSync(scriptFile) ? JSON.parse(fs.readFileSync(scriptFile, "utf8").replace(/^\uFEFF/, "")) : {};
-  const timelineData = fs.existsSync(timelineFile) ? JSON.parse(fs.readFileSync(timelineFile, "utf8").replace(/^\uFEFF/, "")) : {};
-
+for(const {epId,epPath,scriptData,timelineData,videoAbsPath} of lessons){
   if (!detectedCourseKind && (scriptData.courseKind === "skill" || scriptData.courseKind === "knowledge")) {
     detectedCourseKind = scriptData.courseKind;
   }
 
   const title = scriptData.title || timelineData.title || epId;
-  const matchedVideo = videoFiles.find((f) => f.toLowerCase().includes(epId.toLowerCase()));
-  const videoAbsPath = matchedVideo ? path.join(videosDir, matchedVideo) : "";
-
   // Compute shot timeline
   const bpm = Number(timelineData.bpm) || 120;
   const secPerBeat = 60 / bpm;
@@ -113,7 +151,7 @@ for (const epId of epDirs) {
   const shotLines = [];
   for (const sh of shots) {
     const startTs = fmtSec(cursorSec);
-    const durBeats = (Number(sh.beats) || 0) + (Number(sh.holdBeats) || 0);
+    const durBeats = Number(sh.beats);
     const text = (sh.subtitleText || sh.ttsText || "").replace(/\r?\n/g, " ").trim();
     const emphasis = Array.isArray(sh.emphasisWords) && sh.emphasisWords.length
       ? ` *(重点: ${sh.emphasisWords.join(" / ")})*`
@@ -307,4 +345,6 @@ const indexMd = [
 ].filter((l) => l !== undefined).join("\n");
 
 fs.writeFileSync(path.join(courseDir, "00_课程总览.md"), indexMd, "utf8");
-console.log(`Imported ${episodesSummary.length} episodes into ${courseDir}`);
+if(stat(finalCourse))throw new Error("Refusing overwrite after staging");
+fs.renameSync(courseDir,finalCourse);
+console.log(`Imported ${episodesSummary.length} episodes into ${finalCourse}`);

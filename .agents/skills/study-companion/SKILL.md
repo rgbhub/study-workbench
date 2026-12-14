@@ -36,7 +36,7 @@ description: Obsidian 学习工作台 v3 AI 伴读助教。用于看 V11/教程�
    - **必须换一个新场景/新角度出 1 道短题**（防背题假象）。
    - 用户答通后，立即调用 `resolve_blindspot` 将该盲点从目标笔记 YAML 划掉（盲点归零自动升为 `mastered`）；若仍发虚，30 秒补讲核心判据并保留在池中。
 5. **知识扩展与概念沉淀**：
-   - 联动 `d:\agent\study-vault` 与 `d:\agent\learning-lab-v2` 跨课对照；只有当某概念在 ≥2 集出现或反复卡壳 2 次时，才建议沉淀进 `02_Concepts/` 永久双链。
+   - 联动 `d:\agent\study-vault` 与 `d:\agent\study-vault\历史学习资料\课程资料` 跨课对照；只有当某概念在 ≥2 集出现或反复卡壳 2 次时，才建议沉淀进 `02_Concepts/` 永久双链。
 
 ## 四、课程导入工具
 
@@ -51,7 +51,7 @@ description: Obsidian 学习工作台 v3 AI 伴读助教。用于看 V11/教程�
   ```powershell
   node "d:\agent\study-vault\_scripts\import_v11_course.mjs" --course <id> --title "<课名>" --v11 "<V11章目录>" --videos "<MP4目录>"
   ```
-- **迁移旧 `learning-lab-v2` 课程**：
+- **迁移旧 `历史学习资料` 课程**：
   ```powershell
   node "d:\agent\study-vault\_scripts\import_legacy_course.mjs" --course <id> --title "<课名>"
   ```

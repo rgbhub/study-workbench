@@ -9,7 +9,7 @@ description: >
 
 # Study Ingest · 原始资料导入 → 智能处理 → 知识库闭环
 
-> **人类/云端总览**：[`AGENTS.md`](../../../AGENTS.md)（仓库根目录单一指挥入口）。
+> **人类/云端总览**：[`AGENTS.md`](../../../projects/personal-ai-study-workbench/AGENTS.md)（仓库根目录单一指挥入口）。
 
 ## 一、三步极速闭环
 
