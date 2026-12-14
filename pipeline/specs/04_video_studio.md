@@ -27,11 +27,17 @@
 3. **单集 2 棒合一产片**：
    - **棒 1 编剧（讲解稿台词）**：输出 `===WB_FILE: study-video-studio/workspace/<ChXX>/<EpId>/01_文稿/04_script.json ===`。
    - **棒 2 视觉导演兼动画师**：先写 10 行分镜草图（主角/连续性/反差，禁止凑微效配额），再写 `timeline.json` 与 `Episode.tsx`（落于 `study-video-studio/engine/src/episodes/<EpId>/` 或 `workspace/...`）；画面不放长散文，抽象过程用 **2–6 字“以词代物”** 关键词演化。
-4. **本机后续（用户收到后执行）**：
-   ```powershell
-   cd study-video-studio/engine
-   npx tsc --noEmit
-   python scripts/validate_episode.py --stage code --episode <EpId>
-   python scripts/render_contact_sheet.py --episode <EpId>
-   ```
-   验收无误后在本机跑 GPT-SoVITS 真声重渲并 `import_v11_course.mjs` 自动入库 Obsidian。
+4. **本机配音与入库（分两种环境）**：
+   - **纯云端（无本机连接，如普通网页 Gemini）**：交付 `workspace/<ChXX>/` 与 `engine/src/episodes/<EpId>/` 后停止，由用户回本机执行。
+   - **已直连本机电脑的云端 GPT / Codex**：主力文稿、TSX 编写与 `tsc`/`validate_episode.py` 校验继续在云电脑完成；到了需要 **本机 GPT-SoVITS 真声配音、重渲 MP4 与入库 Obsidian** 时，直接将产物落回本机工作台并按 `study-video-studio/core/docs/08_本地配音与入库指南.md` 调用本机程序一次闭环：
+     ```powershell
+     # 1) 确认本机 GPT-SoVITS CPU 服务就绪（必须串行调用，单次超时 ≥ 300s，勿并发配音）
+     python .agents/skills/gsv-tts/scripts/svc.py ensure
+     # 2) 校验并本机真声重渲（需与 04_script.json 一致的 --pack）
+     cd study-video-studio/engine
+     npx tsc --noEmit
+     python scripts/validate_episode.py --stage code --episode <EpId> --pack <bio|math|psych>
+     python scripts/local_gsv_finalize.py --episode <EpId> --pack <bio|math|psych> --preset ruanmei --speed 1.08 --render-mode rerender
+     # 3) 一键入库 Obsidian（自动核验 final_manifest.json 并挂载独立 reading_note.md）
+     node ../../study-vault/_scripts/import_v11_course.mjs --course <course-id> --title "<章名>" --v11 "../workspace/<ChXX>" --accent <teal|amber|blue|rose>
+     ```

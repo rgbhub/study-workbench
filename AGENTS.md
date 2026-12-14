@@ -62,11 +62,19 @@
 - 跨课概念卡路径示例：`study-vault/02_Concepts/<domain-slug>.md`
 - 动画视频产物路径示例：`study-video-studio/workspace/<ChXX>/<EpId>/01_文稿/04_script.json` 与 `study-video-studio/engine/src/episodes/<EpId>/Episode.tsx`
 
-### 方式 B · `.zip` 包或目录（编码代理 / 带文件下载的沙盒）
+### 方式 B · `.zip` 包或目录（纯云端编码代理 / 无本机直连时）
 - 打包时顶层保持 `study-vault/...`（或 `study-video-studio/...`）相对路径即可。
 - 若在具备 Node 环境的云端沙盒产出纯文本课程，交付前运行：
   `node study-vault/_scripts/validate_text_course.mjs study-vault/01_Courses/<course-id>`
   确认 `errors=0`。
+
+### 方式 C · 云电脑直连本机协同模式（已连本机的云端 GPT / Codex 专属）
+当你运行在云电脑环境且**已直连用户的本地 Windows 电脑**（可直接调用本机编译、配音与入库脚本）时，采用 **「主力在云端，本机专攻配音/采集/入库」** 分工：
+- **留在云电脑做**：资料精读、知识拆解、纯文本讲义、视频台词与 Remotion `Episode.tsx` 编写、`npx tsc --noEmit` 与 `validate_episode.py` / `validate_text_course.mjs` 校验，避免占用本机算力。
+- **直接调用本机电脑做**：
+  1. **本机 GPT-SoVITS 真声配音与成片合片**（云端无本机声音权重）：将单集文稿与 `Episode.tsx`/`timeline.json` 同步回本机工作台后，先用本机 `.agents/skills/gsv-tts/scripts/svc.py ensure` 确认配音服务就绪，再**严格串行**（本机为 CPU 推理，单次命令超时设 `≥ 300s`，严禁并发多个配音任务）调用 `study-video-studio/engine/scripts/local_gsv_finalize.py` 配音出片；
+  2. **本机入库与采集**：需要落盘或导入 Obsidian 时，直接调用本机 `pipeline/receive.mjs`、`study-vault/_scripts/import_v11_course.mjs` 或 `pipeline/intake.py` 完成闭环（详参 `study-video-studio/core/docs/08_本地配音与入库指南.md`）。
+- **直连安全底线**：绝不读取或回显本机密钥（`data.json` `apiKey`、`.env`、`bili-cookies.txt`）；写入已有课程保持无损合并（不覆写用户进度与手写笔记）。
 
 ---
 
