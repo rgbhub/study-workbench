@@ -1,9 +1,10 @@
 {
   "id": "study-workbench-bridge",
   "name": "Study Workbench Bridge",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "minAppVersion": "1.4.0",
-  "description": "Local video player with live playback context sync (.workbench/live-context.json) and clickable timestamps for AI study companion.",
-  "author": "Local Workbench",
+  "description": "Obsidian study console with a live learning dashboard, lossless AI handoff importer, streaming AI study companion, and synchronized local video playback controls.",
+  "author": "Zengbo Ren",
+  "authorUrl": "https://github.com/rgbhub",
   "isDesktopOnly": true
 }

@@ -1,117 +1,180 @@
-# Personal AI Study Workbench · 个人 AI 学习工作台（工作台总版本号 v4.0）
+# Study Workbench
 
-> 一套打通 **「原始资料全格式导入 → 云端 AI / 本地四路智能加工 → 无损合入 Obsidian 知识库与驾驶舱 → 多学科教学动画生成」** 的一体化学伴工作台。
->
-> **关于两条版本号的区分**：**v4.0** 指的是整套「学习工作台（采集 + 知识库 + Obsidian 控制台）」大版本（由 `v3.0 → v3.5 → v4.0` 演进）；其中的**云端 AI 动画视频产线**已从早期的 **`V11 V5.0 / V5.1` 单科包**进一步重构升级为当前 **[study-video-studio](study-video-studio/)**（三科独立包 + GSAP 3.15 + 零散文电影化架构），能力已高于早年 V5.0，并非倒退。
+[![CI](https://github.com/rgbhub/study-workbench/actions/workflows/ci.yml/badge.svg)](https://github.com/rgbhub/study-workbench/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Node.js >= 20](https://img.shields.io/badge/Node.js-%3E%3D20-339933.svg)](package.json)
+[![Python >= 3.10](https://img.shields.io/badge/Python-%3E%3D3.10-3776AB.svg)](pipeline/requirements.txt)
+[![Obsidian Plugin](https://img.shields.io/badge/Obsidian-Plugin%20v1.2-7C3AED.svg)](study-vault/.obsidian/plugins/study-workbench-bridge/manifest.json)
 
----
+[English](README.md) | [简体中文](README.zh-CN.md)
 
-## 一、三步端到端工作流（专为云端 AI + Obsidian 设计）
+**Study Workbench** is an open-source, `AGENTS.md`-driven learning engineering platform that connects **multi-format raw content ingestion**, **agentic 5-track curriculum authoring**, **lossless Obsidian knowledge management**, and a **programmatic Remotion + GSAP educational animation studio**.
 
-```text
-[1. 原始资料导入]             [2. 云端 AI 四路加工]              [3. 知识库无损落地]
-pipeline/intake.py     ──▶    AGENTS.md (GitHub 总入口)   ──▶   pipeline/receive.mjs
-PDF/PPTX/DOCX/EPUB/URL        ├─ 01_video_triage (15s速读)       + Obsidian 驾驶舱「📥 导入」
-B站/YouTube/抖音/本地MP4       ├─ 02_external_video (3秒直连)     ├─ _inbox/ (速读笔记)
-自动抽文 + 扫描检测 + 关键帧    ├─ 03_text_and_concepts (≤5500字)  ├─ 01_Courses/ (保进度/保笔记)
-                              └─ 04_video_studio (3科动画包)     └─ 02_Concepts/ (原子概念卡+索引)
-```
-
-### 给云端 AI 的标准启动词（直接复制发送）
-
-把本仓库 GitHub 地址与你导出的资料（或 `pipeline/intake.py` 生成的 `source.md`）一起发给任意云端 AI（Claude / ChatGPT / Gemini / Codex）：
-
-```text
-请先读取仓库根目录的 `AGENTS.md`，按里面的「30 秒四路分诊规则」先判断下面这份资料应该走哪一条线，再只读取对应 `pipeline/specs/` 里的规范与模板。处理完成后，请按 `AGENTS.md` 第四步的 `===WB_FILE: study-vault/... ===` 多文件代码块（或 `.zip` 包）交还给我，方便我一键导入 Obsidian。
-```
+Built for developers, researchers, and self-learners who want AI coding agents (Codex, Claude Code, Gemini, etc.) to turn dense textbooks, papers, slide decks, web articles, and lecture videos into structured, verifiable, version-controlled study systems — without ever overwriting personal notes or learning progress.
 
 ---
 
-## 二、仓库全景结构
+## Architecture Overview
 
-```text
-personal-ai-study-workbench/
-├── AGENTS.md / CLAUDE.md              # ★ 云端 AI 单一总指挥入口（先读 1 页分诊，按需深读）
-├── package.json                       # 快捷 npm scripts (intake / receive / validate:text)
-├── pipeline/                          # ★ 一体化「导入 → 分诊 → 接包 → 校验」引擎
-│   ├── intake.py                      #   统一预处理器：PDF(扫描检测/OCR)/PPTX/DOCX/EPUB/URL/视频
-│   ├── receive.mjs                    #   统一接收器：支持 .zip / 目录 / ===WB_FILE:===，保进度与笔记
-│   ├── paths.py / paths.mjs           #   跨平台相对路径解析（零用户硬编码路径）
-│   ├── requirements.txt               #   轻量采集依赖（扫描 OCR 另见 requirements-ocr.txt）
-│   ├── adapters/                      #   doc_extract / web_extract / media_fetch / concept_cards
-│   └── specs/                         #   01_video_triage / 02_external_video / 03_text_and_concepts / 04_video_studio
-│
-├── study-vault/                       # Obsidian 学习控制台与知识库
-│   ├── 00_Dashboard/                  #   学习总览驾驶舱 + 系统全景活手册 v4.0
-│   ├── 01_Courses/                    #   全 8 门双版/视频/实操课程
-│   ├── 02_Concepts/                   #   跨课原子概念库 + 自动索引 00_概念索引.md
-│   ├── _inbox/                        #   视频速读分诊收件箱
-│   ├── _scripts/                      #   B站 PyAV 拉取 / 外部课直连 / V11入库 / 纯文本自动质检
-│   ├── _templates/                    #   纯文本课 / 视频课标准模板
-│   └── .obsidian/plugins/study-workbench-bridge/  # 自研插件（含驾驶舱「📥 导入」双模弹窗 & 流式 AI 伴读）
-│
-├── study-video-studio/                # 教学动画工厂（由 V11 V5.0/V5.1 演进升级：Core + 三科包 + dist/split）
-├── .agents/skills/                    # 6 大工作台专属 Skills（含一体化调度 study-ingest）
-├── tools/                             # 离线 Whisper 转写 (transcribe.py) & 抖音 CDP 适配器
-├── exports/                           # 手机端离线阅读 + 对话版 AI 伴读资料包
-└── sync_from_local.py                 # 一键增量同步、脱敏提交推送（--save）与安全回档（--restore）脚本
+```mermaid
+flowchart LR
+    A["Raw Sources<br/>PDF / PPTX / DOCX / EPUB<br/>Web URL / Video / MP4"] --> B["pipeline/intake.py<br/>Extraction + Scan Detect<br/>+ Keyframes + Whisper"]
+    B --> C["AGENTS.md Router<br/>5-Track Triage"]
+    C --> T1["Track 1: Video Triage<br/>15s Digest (_inbox)"]
+    C --> T2["Track 2: External Video<br/>Direct Course Link"]
+    C --> T3["Track 3: Text & Concepts<br/><=5500-char Lessons + Cards"]
+    C --> T4["Track 4: Study Video Studio<br/>Remotion + GSAP + TTS"]
+    C --> T5["Track 5: Motion Showreel<br/>Code-driven UI / Tool Demos"]
+    T1 & T2 & T3 & T4 & T5 --> D["pipeline/receive.mjs<br/>Lossless Merge + Backups<br/>+ Conflict Preflight"]
+    D --> E["Obsidian Vault +<br/>study-workbench-bridge<br/>Dashboard & Streaming AI Companion"]
 ```
 
 ---
 
-## 三、快速上手
+## Key Capabilities
 
-### 1. 安装统一导入/接包依赖（Python 3.9+ & Node.js 20+）
+### 1. Unified Multi-Format Ingestion (`pipeline/`)
+- **Document & Web Extraction**: Extracts clean Markdown (`source.md`) and manifests from PDF (with scanned-page detection & optional OCR), PPTX, DOCX, EPUB, and web articles (`pipeline/adapters/doc_extract.py`, `web_extract.py`).
+- **Media & Offline Transcription**: Fetches video metadata/subtitles and runs offline Whisper transcription (`pipeline/adapters/media_fetch.py`, `tools/transcribe.py`).
+- **Lossless Knowledge Vault Receiver (`pipeline/receive.mjs` & `receive_zip.py`)**:
+  - Ingests `.zip` archives, directories, or `===WB_FILE: ... ===` multi-file handoff streams from any cloud or local AI agent.
+  - **Preserves user state**: Never overwrites user progress (`status`, `stage`, `blindspots`), handwritten notes, or AI companion Q&A logs during course updates.
+  - **Safety guarantees**: Atomic conflict preflight, Zip-Slip path-traversal rejection, automatic `.bak` backups, and idempotent re-runs.
+
+### 2. Custom Obsidian Plugin (`study-vault/.obsidian/plugins/study-workbench-bridge/`)
+- **Interactive Learning Dashboard**: Renders course progress, mastery stages, active blindspots, and hands-on practice tasks directly inside Obsidian (`study-dashboard` code block).
+- **Dual-Mode Handoff Importer**: Import agent-generated lessons or `.zip` packages straight from the dashboard UI with dry-run preview.
+- **Streaming AI Study Companion**: Context-aware sidebar assistant bound to the active lesson (optimized for a 5,500-character authoring limit / 6,000-character context window) with live video playback synchronization (`.workbench/live-context.json`), keyboard playback controls, and clickable timestamp navigation.
+
+### 3. Programmatic Multi-Discipline Video Studio (`study-video-studio/`)
+- **Remotion 4 + React 18 + GSAP 3.15 + KaTeX**: Frameless, publication-grade educational motion graphics engine written in strict TypeScript (`strict: true`).
+- **Three Discipline Visual Packs**:
+  - `bio` — Bauhaus cellular & molecular biology stage + 35+ reusable scientific SVG assets (`Bio-Demo-E01`)
+  - `math` — Dark-board 3b1b-inspired mathematics & dynamical systems components (`CoordinatePlane`, `PhasePortrait`, `FormulaBlock`, `EnergyLandscape`, `Math-Demo-E01`)
+  - `psych` — Editorial journal aesthetic for cognitive neuroscience (`BrainSchematic`, `SignalTrace`, `RDMHeatmap`, `DDMAccumulator`, `Psych-Demo-E01`)
+- **Automated Quality & Integrity Gates**:
+  - `validate_episode.py` — Verifies spoken-to-subtitle numeric/sign parity, domain term alignment, and script-to-timeline ordering.
+  - `local_gsv_finalize.py` & `batch_finalize.py` — Elastic frame-time alignment, WAV integrity validation, PyAV H.264+48kHz muxing, and SHA-256 `final_manifest.json` verification.
+  - `cloud_render_bridge.py` — Hybrid local-TTS / cloud-render pack-and-accept workflow with tamper-proof SHA-256 verification.
+  - `render_contact_sheet.py` — Extracts peak frames per shot into a 3-column contact sheet PNG for rapid visual review.
+
+### 4. Agent-Native Architecture (`AGENTS.md`, `CLAUDE.md`, `.agents/skills/`)
+- Ships with structured specifications (`pipeline/specs/01–05`) and modular agent skills (`study-ingest`, `study-text-lesson`, `study-video-studio`, `study-companion`, `video-triage`, `gsv-tts`) so coding agents like **OpenAI Codex** can operate the entire pipeline deterministically.
+
+---
+
+## Repository Structure
+
+```text
+study-workbench/
+├── AGENTS.md / CLAUDE.md              # Unified agent router & 5-track triage protocol
+├── package.json                       # Top-level CLI & test scripts
+├── pipeline/                          # Ingestion, handoff merging, specs & test suites
+│   ├── intake.py                      # Multi-format source preprocessor
+│   ├── receive.mjs / receive_zip.py   # Lossless vault merger & zip-safety validator
+│   ├── paths.py / paths.mjs           # Cross-platform relative path resolvers
+│   ├── adapters/                      # doc_extract, web_extract, media_fetch, concept_cards
+│   ├── specs/                         # 5-track processing specifications
+│   └── tests/                         # Node.js & Python regression/unit test suites
+├── study-vault/                       # Obsidian template vault & self-built plugin
+│   ├── 00_Dashboard/                  # Dashboard note & architecture manual
+│   ├── 01_Courses/getting-started-demo/ # Ready-to-run sample course
+│   ├── 02_Concepts/                   # Atomic cross-course concept cards & index
+│   ├── _scripts/                      # Course validators & video/showreel importers
+│   ├── _templates/                    # Markdown lesson & episode templates
+│   └── .obsidian/plugins/study-workbench-bridge/  # Custom Obsidian plugin source
+├── study-video-studio/                # Programmatic Remotion + GSAP animation engine
+│   ├── core/docs/                     # Scripting, layout & anti-slop visual guidelines
+│   ├── packs/{bio,math,psych}/        # Discipline visual rules & homophone parity maps
+│   ├── scripts/                       # Cloud bundle packager
+│   └── engine/                        # Strict TypeScript Remotion project + 3 demo episodes
+├── .agents/skills/                    # Modular Agent Skills for autonomous workflows
+├── tools/transcribe.py                # Offline faster-whisper transcription tool
+└── sync_from_local.py                 # Two-way sanitized sync & safe rollback utility
+```
+
+---
+
+## Quick Start
+
+### Prerequisites
+- **Node.js** `>= 20.0`
+- **Python** `>= 3.10`
+- **Obsidian** `>= 1.4` (optional, for interactive vault & plugin UI)
+
+### 1. Clone & Verify the Toolchain
+
+```bash
+git clone https://github.com/rgbhub/study-workbench.git
+cd study-workbench
+
+# Run the Node.js regression suite & lesson validator
+npm test
+```
+
+### 2. Install Python Pipeline Dependencies
+
 ```bash
 pip install -r pipeline/requirements.txt
-```
-> 若本地需离线对纯扫描版 PDF 做文字 OCR，另装 `pip install -r pipeline/requirements-ocr.txt`；否则 `intake.py` 会自动导出扫描页 PNG，直接交给多模态云端 AI 识图即可。
 
-### 2. 一键提取任意原始资料
+# Run Python unit & video pipeline tests
+python -m unittest discover -s pipeline/tests -p "*_unit.py" -v
+python pipeline/tests/video_flow.py
+```
+
+### 3. Extract a Source Document or Video
+
 ```bash
-python pipeline/intake.py "path/to/lecture.pdf"
-python pipeline/intake.py "https://www.bilibili.com/video/BV..." --skip-download
+python pipeline/intake.py path/to/paper.pdf
 python pipeline/intake.py "https://example.com/article"
 ```
-输出干净的 `source.md` 与 `intake_manifest.json`（在 `video-cache/intake/<slug>/`），直接发给云端 AI。
 
-### 3. 一键把云端 AI 成品导入 Obsidian 知识库
-- **图形界面**：打开 Obsidian 首页驾驶舱 → 点右上角 **`📥 导入`** → 粘贴云端 AI 回复的多文件代码块（或选 `.zip`）→ 自动校验并无损合入，立即刷新课程卡片与盲点。
-- **命令行**：
-  ```bash
-  node pipeline/receive.mjs --input handoff.zip
-  # 或管道读取粘贴文本
-  node pipeline/receive.mjs --stdin < handoff.txt
-  ```
+### 4. Merge Agent Outputs Losslessly into the Vault
 
-### 4. 配置 Obsidian 内置 AI 伴读与插件
-- 用 Obsidian 打开 `study-vault/`，允许社区插件（`study-workbench-bridge` 等）。
-- 将 `study-vault/.obsidian/plugins/study-workbench-bridge/data.example.json` 复制为 `data.json`，填入你的 OpenAI 兼容接口与 Key。
+```bash
+# Dry-run preflight first
+node pipeline/receive.mjs --input handoff.zip --dry-run
 
----
+# Apply lossless merge (preserves user notes & progress)
+node pipeline/receive.mjs --input handoff.zip
+```
 
-## 四、双向同步、一键存档与安全回档（Antigravity ⇄ GitHub ⇄ Gemini）
+### 5. Launch the Remotion Video Studio Engine
 
-- **把 Gemini / 远端在 GitHub 上改完的新内容安全拉回本地（覆盖前自动备份，永不碰密钥/运行态）**：
-  ```bash
-  python sync_from_local.py --pull --dry-run   # 先预览差异
-  python sync_from_local.py --pull             # 正式拉回本地工作区
-  ```
-- **查看可用存档点**：`python sync_from_local.py --history`
-- **改完一键同步 + 冲突检查 + 脱敏校验 + 提交 + 推送 GitHub**：
-  ```bash
-  python sync_from_local.py --save "本次修改说明"
-  ```
-- **安全回档任意文件或整套工作台（默认先预览，加 `--apply` 覆盖前自动备份原文件）**：
-  ```bash
-  python sync_from_local.py --restore <commit编号> --target "study-vault/.obsidian/plugins/study-workbench-bridge/main.js"
-  python sync_from_local.py --restore <commit编号> --target "pipeline/" --apply
-  ```
+```bash
+cd study-video-studio/engine
+npm install
+npm run gen:root
+npm run typecheck
+npm run studio
+```
+
+### 6. Open the Obsidian Demo Vault
+1. Open `study-vault/` as a vault in Obsidian and enable community plugins.
+2. Copy `study-vault/.obsidian/plugins/study-workbench-bridge/data.example.json` to `data.json` and configure any OpenAI-compatible API endpoint and key.
+3. Open `00_Dashboard/学习总览.md` to view the dashboard and try the sample course under `01_Courses/getting-started-demo/`.
 
 ---
 
-## 五、安全与公开仓库边界
+## Testing & Continuous Integration
 
-- 本仓库通过 `.gitignore` 与 `sync_from_local.py` **严格拦截**：
-  - 所有个人 API Key（`data.json` 脱敏为 `data.example.json`）、`.env`、B 站登录态 `bili-cookies.txt`、Obsidian `.workbench/` 本地运行态；
-  - 私人/版权原始文档与音视频缓存（`video-cache/`、`*.pdf`、`*.mp4`、`*.pptx`、`*.docx`、`*.epub`、`*.wav` 等）。
+Every push and pull request is verified by [GitHub Actions](.github/workflows/ci.yml) across four jobs:
+
+| Job | Command | What It Validates |
+|---|---|---|
+| **Node.js Tests** | `npm test` + `node --check` | Plugin keyboard controls, subtitle timeline boundaries, lossless merge & backups, incremental importers, lesson validator |
+| **Python Tests** | `pipeline_unit.py` + `video_flow.py` | Path resolution, Zip-Slip security, concept cards, TTS/subtitle parity, WAV integrity, PyAV muxing, SHA-256 cloud bridge |
+| **Studio Typecheck** | `npm run gen:root && npm run typecheck` | Strict TypeScript (`tsc --noEmit`) across all engine primitives, discipline packs, and demo episodes |
+| **Hygiene Check** | Automated secret & artifact scan | Guarantees zero leaked API keys, tokens, `.env`, or local runtime configs |
+
+---
+
+## Contributing & Security
+
+- Contributions, bug reports, and pull requests are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) and our [Code of Conduct](CODE_OF_CONDUCT.md).
+- To report a security vulnerability (such as Zip-Slip traversal, plugin XSS, or command injection), please follow [SECURITY.md](SECURITY.md).
+- See [CHANGELOG.md](CHANGELOG.md) for release history (`v3.5` → `v4.2.0`).
+
+## License
+
+Released under the [MIT License](LICENSE) © 2026 Zengbo Ren.

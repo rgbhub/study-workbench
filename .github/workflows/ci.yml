@@ -1,0 +1,119 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  node-tests:
+    name: Node.js Regression & Lesson Validator
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Syntax-check JavaScript & Obsidian plugin
+        run: |
+          node --check pipeline/receive.mjs
+          node --check pipeline/paths.mjs
+          node --check study-vault/_scripts/validate_text_course.mjs
+          node --check study-vault/_scripts/import_v11_course.mjs
+          node --check study-vault/_scripts/import_showreel_course.mjs
+          node --check study-vault/_scripts/import_external_video.mjs
+          node --check study-vault/.obsidian/plugins/study-workbench-bridge/main.js
+      - name: Run Node.js regression suite & lesson validation
+        run: npm test
+
+  python-tests:
+    name: Python Pipeline & Video Studio Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Python test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install PyYAML Pillow av
+      - name: Bytecode-compile all Python modules
+        run: |
+          python -m compileall -q pipeline study-video-studio/engine/scripts study-video-studio/scripts tools sync_from_local.py
+      - name: Run pipeline unit tests
+        run: python -m unittest discover -s pipeline/tests -p "*_unit.py" -v
+      - name: Run video pipeline smoke tests
+        run: python -B pipeline/tests/video_flow.py
+
+  studio-typecheck:
+    name: Video Studio TypeScript Check
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: study-video-studio/engine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: study-video-studio/engine/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install engine dependencies
+        run: npm ci
+      - name: Regenerate Remotion Root.tsx & verify strict TypeScript
+        run: |
+          python scripts/gen_root.py
+          npm run typecheck
+
+  hygiene-check:
+    name: Security & OSS Hygiene Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify required OSS files and zero leaked secrets
+        run: |
+          test -f LICENSE
+          test -f SECURITY.md
+          test -f CONTRIBUTING.md
+          test -f README.md
+          python - <<'PY'
+          import re
+          from pathlib import Path
+
+          forbidden_names = {".env", "data.json", "bili-cookies.txt", "cookies.txt"}
+          patterns = [
+              ("OpenAI-style key", re.compile(r"sk-[A-Za-z0-9]{20,}")),
+              ("GitHub PAT", re.compile(r"gh[po]_[A-Za-z0-9]{20,}")),
+              ("Bilibili session cookie", re.compile(r"SESSDATA\s*[=:]\s*[A-Za-z0-9%]{12,}")),
+          ]
+          root = Path(".")
+          hits = []
+          for p in root.rglob("*"):
+              if ".git" in p.parts or "node_modules" in p.parts:
+                  continue
+              if not p.is_file():
+                  continue
+              if p.name in forbidden_names:
+                  hits.append(f"Forbidden file tracked: {p}")
+                  continue
+              if p.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp", ".zip", ".woff2"}:
+                  continue
+              try:
+                  text = p.read_text(encoding="utf-8", errors="ignore")
+              except Exception:
+                  continue
+              for label, rx in patterns:
+                  if rx.search(text):
+                      hits.append(f"Secret pattern ({label}) in {p}")
+          if hits:
+              raise SystemExit("\n".join(hits))
+          print("Hygiene check passed: 0 forbidden files, 0 secret patterns.")
+          PY

@@ -1,0 +1,38 @@
+name: Bug Report
+description: Report a reproducible bug in the ingestion pipeline, Obsidian plugin, or Study Video Studio.
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: dropdown
+    id: component
+    attributes:
+      label: Affected Component
+      options:
+        - pipeline (intake.py / receive.mjs / adapters)
+        - study-vault (Obsidian plugin / validators / importers)
+        - study-video-studio (Remotion engine / TTS finalize / cloud bridge)
+        - Agent skills / AGENTS.md specs
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the unexpected behavior and include exact error messages or logs.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Run `...`
+        2. Observe error `...`
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      description: OS, Node.js version, Python version, and Obsidian version (if applicable).
+      placeholder: "e.g., Windows 11 / Ubuntu 24.04, Node 20.18, Python 3.12, Obsidian 1.7"

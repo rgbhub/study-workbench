@@ -1,13 +1,41 @@
 {
-  "name": "personal-ai-study-workbench",
-  "version": "4.0.0",
-  "private": true,
-  "description": "Unified Personal AI Study Workbench: Raw Intake -> Cloud/Local Processing -> Obsidian Knowledge Vault & Study Video Studio",
+  "name": "study-workbench",
+  "version": "4.2.0",
+  "private": false,
+  "license": "MIT",
+  "description": "Open-source AI-native study workbench: multi-format ingestion pipeline, lossless Obsidian knowledge vault & companion plugin, and programmatic Remotion + GSAP educational video studio.",
+  "author": "Zengbo Ren",
+  "homepage": "https://github.com/rgbhub/study-workbench#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/rgbhub/study-workbench.git"
+  },
+  "bugs": {
+    "url": "https://github.com/rgbhub/study-workbench/issues"
+  },
+  "keywords": [
+    "obsidian",
+    "obsidian-plugin",
+    "ai-agents",
+    "agents-md",
+    "knowledge-management",
+    "remotion",
+    "gsap",
+    "educational-video",
+    "active-recall",
+    "study-workbench"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "scripts": {
+    "test": "node pipeline/tests/study_flow.mjs && npm run validate:text",
+    "test:node": "node pipeline/tests/study_flow.mjs",
     "intake": "python pipeline/intake.py",
     "receive": "node pipeline/receive.mjs",
     "validate:text": "node study-vault/_scripts/validate_text_course.mjs --all",
     "import:video": "node study-vault/_scripts/import_external_video.mjs",
-    "import:v11": "node study-vault/_scripts/import_v11_course.mjs"
+    "import:v11": "node study-vault/_scripts/import_v11_course.mjs",
+    "import:showreel": "node study-vault/_scripts/import_showreel_course.mjs"
   }
 }
