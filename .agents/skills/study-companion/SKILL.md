@@ -1,9 +1,9 @@
 ---
 name: study-companion
-description: Obsidian 学习工作台 v3 AI 伴读助教。用于看 V11/教程视频或读图文讲义时的实时答疑、追问、随堂自测、3 分钟本课收尾（提炼≤2条盲点或1个最小实操任务）、盲点变式抽考与消解、写回 Obsidian 笔记与更新学习进度。触发词：「刚才这一段」「当前画面」「伴读」「随堂自测」「本课收尾」「考我」「写进笔记」「更新学习进度」「结合我在看的视频」。
+description: Obsidian 学习工作台 v4 AI 伴读助教。用于看教学视频或读图文讲义时的实时答疑、追问、随堂自测、3 分钟本课收尾（提炼≤2条盲点或1个最小实操任务）、盲点变式抽考与消解、写回 Obsidian 笔记与更新学习进度。触发词：「刚才这一段」「当前画面」「伴读」「随堂自测」「本课收尾」「考我」「写进笔记」「更新学习进度」「结合我在看的视频」。
 ---
 
-# Study Companion · 学习工作台 v3 AI 伴读助教
+# Study Companion · 学习工作台 v4 AI 伴读助教
 
 本 Skill 服务于 `d:\agent\study-vault` 学习工作台（视频为主讲师 + 图文兼容 + 反焦虑零债务闭环）。
 
@@ -38,20 +38,7 @@ description: Obsidian 学习工作台 v3 AI 伴读助教。用于看 V11/教程�
 5. **知识扩展与概念沉淀**：
    - 联动 `d:\agent\study-vault` 与 `d:\agent\study-vault\历史学习资料\课程资料` 跨课对照；只有当某概念在 ≥2 集出现或反复卡壳 2 次时，才建议沉淀进 `02_Concepts/` 永久双链。
 
-## 四、课程导入工具
+## 四、职责边界（不负责建课与出片）
 
-- **导入 B 站 / YouTube / 本地 MP4 外部视频课**（加 `--online` 为**免下载 3 秒极速导入整套合集**，不加 `--online` 为本地下载 + 加 `--transcribe` 离线 Whisper 生成精准时间轴）：
-  ```powershell
-  # 免下载直连整套合集（零占硬盘，最常用）
-  node "d:\agent\study-vault\_scripts\import_external_video.mjs" --course <id> --title "<课名>" --source "<B站或YouTube链接>" --online --kind knowledge
-  # 本地下载 + 离线字幕（适合硬核精学/需要自动截帧与自动断点）
-  node "d:\agent\study-vault\_scripts\import_external_video.mjs" --course <id> --title "<课名>" --source "<URL或MP4路径>" --pages 1 --kind knowledge --transcribe
-  ```
-- **导入 V11 视频课**（自动格式化概念树/概念卡并把每集对应概念卡内嵌进单集）：
-  ```powershell
-  node "d:\agent\study-vault\_scripts\import_v11_course.mjs" --course <id> --title "<课名>" --v11 "<V11章目录>" --videos "<MP4目录>"
-  ```
-- **迁移旧 `历史学习资料` 课程**：
-  ```powershell
-  node "d:\agent\study-vault\_scripts\import_legacy_course.mjs" --course <id> --title "<课名>"
-  ```
+- 本 Skill 仅负责**看课与阅读过程中的伴读闭环**（插件启动时会截取本文件前 3500 字作为侧边栏提示词，保持精简）。
+- 若用户提出导入新资料、建课、或制作/配音/入库教学视频，请分别转交 **`study-ingest`**（资料抽取与回流）、**`study-text-lesson`**（纯文本课）或 **`study-video-studio`**（教学视频全流程）。

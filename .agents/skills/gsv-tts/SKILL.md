@@ -1,17 +1,16 @@
 ---
 name: gsv-tts
 description: >
-  本机语音合成：把中文文本变成《崩坏：星穹铁道》等 23 个角色的语音 wav。
+  本机语音合成：把中文文本变成《崩坏：星穹铁道》等 24 个角色的语音 wav。
   服务跑在本机 CPU 上（GPT-SoVITS），无需联网、无需显卡、无需 API key。
   当用户要求「生成语音」「说话」「配音」「朗读」「转成语音」「用某某角色的声音」
   「TTS」「语音克隆」「说一句话」，或提到具体角色名（卡芙卡、大黑塔、黄泉、流萤、
   银狼、知更鸟、三月七、镜流、姬子、阮梅、黑塔、停云、克拉拉、帕姆、开拓者、
-  白露、符玄、花火、藿藿）时使用。
+  白露、符玄、花火、藿藿、纪录片男声 / 普通男声旁白）时使用。
   也适用于：给视频配旁白、批量生成台词、做有声内容、需要 wav 音频文件的任何场景。
-  还覆盖「给工作台教学视频交付包配音出片并入库 Obsidian」：用户丢来 `study-video-studio` 云端交付包（`.zip`/目录/`===WB_FILE===`）、
-  旧版 `V11_ChXX` 交付包 zip，或说「用阮梅给这个配音」「把这个包配上音」「出一版成片并入库」时使用。
-  现役 v4.0 工作台包走 `pipeline/receive.mjs` → `study-video-studio/engine/scripts/local_gsv_finalize.py` → `import_v11_course.mjs`；
-  仅早期旧版 V5.0 `V11_ChXX` 归档包走 `references/pipeline_lessons.md`。
+  注：本 Skill 专注底层语音合成（`svc.py` / `say.py` / `doctor.py`）；
+  若用户要走「学习工作台视频交付包接包 → 拼图审片 → 配音出片 → 入库 Obsidian」全流程，请直接交由 `study-video-studio` Skill 执行
+  （仅早期旧版 V5.0 `V11_ChXX` 归档包查阅本目录 `references/pipeline_lessons.md`）。
 ---
 
 # GSV 本机语音合成
@@ -19,9 +18,9 @@ description: >
 把中文文本合成为角色语音。**模型在本机 CPU 上跑，不要连网、不要找 API。**
 
 > **先分流：你做的是哪件事？**
-> - **合成几句台词 / 一段旁白** → 读本页，用 `say.py`
-> - **工作台 v4.0 云端视频交付包（`study-video-studio` / `.zip` / `===WB_FILE===`）** → 直接走下方「**一、工作台 v4.0 主线：接包 → 配音出片 → 入库 Obsidian**」
-> - **早期旧版 V5.0 归档包（`V11_ChXX_...总包.zip`）** → 读 **`references/pipeline_lessons.md`**（体检分流 → 沙盒搭建 → 出片 → 质检）
+> - **合成几句台词 / 一段旁白 / 批量干声 WAV** → 读本页，用 `svc.py` + `say.py`
+> - **学习工作台 v4 教学视频交付包（接包 → 审片 → 配音重渲/云桥 → 入库 Obsidian）** → 直接切换至 **`study-video-studio` Skill**（`.agents/skills/study-video-studio/SKILL.md`）
+> - **早期旧版 V5.0 归档包（`V11_ChXX_...总包.zip`）** → 读 **`references/pipeline_lessons.md`**（历史兼容）
 
 ## 核心事实（先看这个，省很多时间）
 
@@ -42,7 +41,7 @@ description: >
 python scripts/svc.py status
 ```
 
-返回 `{"ok": true, "port": 9882, "count": 23, ...}` 就是好的。
+返回 `{"ok": true, "port": 9882, "count": 24, ...}` 就是好的。
 
 **如果 `ok: false`，先起服务**（约 20-90 秒，别急着重试）：
 
@@ -66,7 +65,7 @@ python scripts/doctor.py
 python scripts/svc.py presets
 ```
 
-返回 `{"ok": true, "count": 23, "presets": [{"slug":"kafka","label":"卡芙卡…"}, ...]}`。
+返回 `{"ok": true, "count": 24, "presets": [{"slug":"kafka","label":"卡芙卡…"}, ...]}`。
 
 **只能使用返回的 slug。** 用户说「卡芙卡」→ 你查表得到 `kafka`。
 
@@ -89,25 +88,26 @@ python scripts/say.py "要说的文本" --preset kafka -o out.wav
 
 ## 角色对照表
 
-23 个角色，脚本会自动读 `presets.json`，下表仅供你选角色时参考：
+24 个角色，脚本会自动读 `presets.json`，下表仅供你选角色时参考：
 
 | 用户可能说 | slug | 备注 |
 |---|---|---|
 | 卡芙卡 | `kafka` | v2ProPlus |
 | 大黑塔 | `herta_big` | v2ProPlus。**注意不是 `herta`** |
 | 黑塔 / 四星黑塔 | `herta` | v2，人偶形态 |
-| 黄泉 | `acheron` | v2ProPlus，音调最低（F0 175Hz） |
+| 黄泉 | `acheron` | v2ProPlus，音调低 |
 | 流萤 | `firefly` 或 `firefly_pp` | v2 / v2ProPlus |
 | 银狼 | `silverwolf` 或 `silverwolf_pp` | v2 / v2ProPlus |
 | 知更鸟 | `robin` 或 `robin_pp` | v2 / v2ProPlus |
 | 三月七 | `march7` | v2ProPlus |
 | 镜流 | `jingliu` | v2ProPlus |
 | 姬子 | `himeko` | v2ProPlus |
-| 阮•梅 | `ruanmei` | **默认角色** |
+| 阮•梅 | `ruanmei` | v2 |
 | 停云 | `tingyun` | v2 |
 | 克拉拉 | `clara` | v2 |
 | 帕姆 | `pom` | v2，吉祥物 |
-| 开拓者（男） | `caelus` | v2，唯一男声 |
+| 开拓者（男） | `caelus` | v2，游戏男声 |
+| **纪录片解说男声 / 普通男声旁白** | `narrator_male` | **默认角色**。v2Pro，宣传片旁白首选。Apache-2.0 纯合成音色（非真人），低沉播音腔 |
 | 白露 | `bailu` | v2 |
 | 符玄 | `fuxuan` | v2 |
 | 花火 | `sparkle` | v2 |
@@ -120,7 +120,8 @@ python scripts/say.py "要说的文本" --preset kafka -o out.wav
 
 | 音域 | 角色 | F0 |
 |---|---|---|
-| 最低沉 | 黄泉 | 175 Hz |
+| 最低沉（男声） | 开拓者（男）/ 纪录片解说男声 | 96–99 Hz |
+| 最低沉（女声） | 黄泉 | 175 Hz |
 | | 阮•梅 | 206 Hz |
 | | 卡芙卡、姬子 | 216 Hz |
 | 中间 | 镜流 / 三月七 / 银狼 | 229–251 Hz |
@@ -209,37 +210,10 @@ python scripts/say.py --batch lines.txt --outdir out/
 
 ---
 
-## 交付包配音成片（接入学习工作台 v4.0，不要逐句硬拼）
+## 与学习工作台教学视频工厂的衔接
 
-### 一、工作台 v4.0 主线（`study-video-studio` · 现役首选）
-
-用户丢来云端 AI 产出的 `.zip` 包、解压目录或 `===WB_FILE: ...===` 文本，要求「配音、出片、入库 Obsidian」时，按以下 4 步一次跑通：
-
-1. **一键接包落盘**（自动把文稿、`reading_note.md`、`04_script.json` 归位到 `study-video-studio/workspace/`，把 `Episode.tsx` + `timeline.json` 归位到 `study-video-studio/engine/src/episodes/`，自动兼容 `remotion/` 前缀）：
-   ```powershell
-   node pipeline/receive.mjs --input "<云端zip、目录或txt>"
-   ```
-2. **确认本机 GPT-SoVITS 服务活着**（参考上文 `svc.py status` / `ensure`），可选先跑 15 秒拼图审帧：
-   ```powershell
-   cd study-video-studio/engine
-   python scripts/render_contact_sheet.py --episode <EpId>
-   ```
-3. **本机真声配音 + 声学对齐重渲出片**（自动调用本 skill 的 `say.py` 合成语音 → 校准每镜拍数与动词 `cues` → 刷新 `Root.tsx` → Chrome 渲染 + PyAV 封装 `1080p30` MP4；若已有云端无声 MP4 想秒级重封装可用 `--render-mode fast-remux`）：
-   ```powershell
-   cd study-video-studio/engine
-   D:\agent\GPT-SoVITS\venv\Scripts\python.exe scripts/local_gsv_finalize.py --episode <EpId> --preset ruanmei --speed 1.08 --render-mode rerender
-   ```
-4. **一键入库 Obsidian 学习工作台**（自动挂载 MP4、时间轴字幕、概念卡以及独立的 `01_文稿/reading_note.md` 纯文本精读讲义）：
-   ```powershell
-   node study-vault/_scripts/import_v11_course.mjs --course <course-id> --title "<课程章名>" --v11 "study-video-studio/workspace/<ChXX>" --videos "<终片MP4目录>" --accent <teal|amber|blue|rose>
-   ```
-
-> 详细参数说明见 `study-video-studio/core/docs/08_本地配音与入库指南.md`；本地全局工作台规范见 `.agents/skills/study-workbench-system/SKILL.md`。
-
-### 二、早期旧版 V5.0 归档包兼容（`V11_ChXX_...总包.zip`）
-
-仅当用户丢来旧版 `V11_ChXX_...总包.zip` 时走这条：**先体检分流，再决定变速重剪还是工程重渲，最后必跑质检。**
-完整流程与 13 条坑位速查 → **`references/pipeline_lessons.md`**。
+- **现役 v4 工作台视频包（`study-video-studio`）**：不要在这里逐句硬拼或手敲旧命令，直接交由 **`.agents/skills/study-video-studio/SKILL.md`** 统筹（包含 `receive.mjs` 接包、`local_gsv_finalize.py` / `batch_finalize.py` 串行出片、`cloud_render_bridge.py` 云端渲染桥以及 `import_v11_course.mjs` 新建/增量入库）。本 Skill 仅作为其底层 `svc.py` / `say.py` 语音引擎。
+- **早期旧版 V5.0 归档包（`V11_ChXX_...总包.zip`）**：仅作历史兼容保留，完整流程与坑位速查见 **`references/pipeline_lessons.md`**。
 
 ---
 

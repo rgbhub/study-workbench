@@ -7,7 +7,6 @@
 """
 import argparse
 import math
-from difflib import SequenceMatcher
 import json
 import re
 import sys
@@ -101,6 +100,9 @@ def _int_to_cn_basic(n: int) -> str:
 
 def _norm_for_parity(text: str, homophones: list[tuple[str, str]], vis_re: re.Pattern, strip_visual: bool = False) -> str:
     s = text.strip()
+    # Preserve signs before punctuation folding, including a minus before a spoken numeral.
+    s = re.sub(r"[-−﹣－](?=\s*[0-9零一二三四五六七八九十百千万])", "负", s)
+    s = re.sub(r"[+＋](?=\s*[0-9零一二三四五六七八九十百千万])", "正", s)
     if strip_visual:
         s = vis_re.sub("", s)
     for k, v in homophones:
@@ -137,18 +139,33 @@ def check_spoken_subtitle_parity(
     n_tts = _norm_for_parity(tts_t, homophones, vis_re, strip_visual=False)
     n_sub_full = _norm_for_parity(sub_t, homophones, vis_re, strip_visual=False)
     n_sub_novis = _norm_for_parity(sub_t, homophones, vis_re, strip_visual=True)
-    if not n_tts or not n_sub_novis:
-        return
-    ratio = max(
-        SequenceMatcher(None, n_sub_full, n_tts).ratio(),
-        SequenceMatcher(None, n_sub_novis, n_tts).ratio(),
-    )
-    if ratio < 0.84:
-        errs.append(
-            f"{label}: 声字不一致 (parity={ratio:.2f} < 0.84) — subtitleText 与 ttsText 存在实质改写，请保持正文一致"
-        )
-    elif ratio < 0.92:
-        warns.append(f"{label}: 声字略有差异 (parity={ratio:.2f})，建议复核")
+    if n_tts not in {n_sub_full, n_sub_novis}:
+        errs.append(f"{label}: 字幕与口播归一化后不一致，请核对数值、方向、单位和学科读音表")
+
+
+def check_script_timeline(doc: dict, axis: dict) -> list[str]:
+    """The script is authoritative. A shot may explicitly reference a segment, or use P01/S01."""
+    errors = []
+    if not doc.get("episodeId") or doc["episodeId"] != axis.get("episodeId"):
+        errors.append("episodeId mismatch")
+    segments, shots = doc.get("segments", []), axis.get("shots", [])
+    if len(segments) != len(shots):
+        return errors + [f"segments/shots count mismatch: {len(segments)} vs {len(shots)}"]
+    seen = set()
+    for i, (seg, shot) in enumerate(zip(segments, shots), 1):
+        pid, sid = seg.get("segId"), shot.get("shotId")
+        if not isinstance(pid, str) or not pid.strip() or pid in seen:
+            errors.append(f"segment {i}: missing or duplicate segId")
+            continue
+        seen.add(pid)
+        expected = shot.get("segId", re.sub(r"^S(?=\d+$)", "P", str(sid)))
+        if pid != expected and not ("segId" not in shot and pid == sid):
+            errors.append(f"{sid}: expected {pid} in order, found {expected}")
+        for field in ("subtitleText", "ttsText"):
+            text = shot.get(field) or (shot.get("subtitleText") if field == "ttsText" else "")
+            if seg.get(field) != text:
+                errors.append(f"{pid}/{sid}: {field} differs from 04_script.json")
+    return errors
 
 
 COMPLEXITY_FLOOR = {
@@ -290,9 +307,17 @@ def check_code(ep_id: str, homophones, vis_re) -> tuple[list[str], list[str]]:
         return [f"missing {ep_tsx}"], warns
     if not tl_json.exists():
         return [f"missing {tl_json}"], warns
-    t_errs, t_warns = check_timeline_data(json.loads(tl_json.read_text(encoding="utf-8")), homophones, vis_re)
+    axis = json.loads(tl_json.read_text(encoding="utf-8"))
+    t_errs, t_warns = check_timeline_data(axis, homophones, vis_re)
     errs.extend(t_errs)
     warns.extend(t_warns)
+    # Split and merged cloud packages can be code-only. Finalization always requires the script.
+    candidates = list((REPO_ROOT / "workspace").glob("*/" + ep_id + "/01_文稿/04_script.json"))
+    if len(candidates) > 1:
+        errs.append("Duplicate episode across chapters: " + ep_id)
+    elif candidates:
+        doc = json.loads(candidates[0].read_text(encoding="utf-8-sig"))
+        errs.extend(check_script_timeline(doc, axis))
     for f in sorted(ep_dir.rglob("*.ts*")):
         txt = f.read_text(encoding="utf-8", errors="replace")
         for bad in ["Math.random", "Date.now"]:

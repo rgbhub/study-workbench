@@ -97,7 +97,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--episode", required=True)
     ap.add_argument("--out", default="")
-    ap.add_argument("--max-frames", type=int, default=9)
+    ap.add_argument("--max-frames", type=int, default=0, help="默认每镜一帧。传 9 可快速抽查。")
     ap.add_argument("--ratio", type=float, default=0.68)
     ap.add_argument("--scale", type=float, default=0.5)
     ap.add_argument("--keep-individual", action="store_true")
@@ -114,7 +114,11 @@ def main():
     subprocess.run([sys.executable, str(BASE / "scripts" / "gen_root.py")], cwd=str(BASE), check=True)
 
     picks = compute_shot_frames(tl, ratio=args.ratio)
-    if len(picks) > args.max_frames:
+    if not picks or args.max_frames < 0 or not 0 <= args.ratio <= 1:
+        ap.error("需要非空时间轴、非负 --max-frames 和 0 到 1 之间的 --ratio")
+    if args.max_frames == 1:
+        picks = [picks[len(picks) // 2]]
+    elif args.max_frames and len(picks) > args.max_frames:
         step = (len(picks) - 1) / (args.max_frames - 1)
         picks = [picks[round(i * step)] for i in range(args.max_frames)]
 

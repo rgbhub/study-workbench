@@ -24,7 +24,10 @@ def read_wav_mono_float(path: Path) -> tuple[int, list[float]]:
         ch = wf.getnchannels()
         sw = wf.getsampwidth()
         sr = wf.getframerate()
-        raw = wf.readframes(wf.getnframes())
+        frames = wf.getnframes()
+        raw = wf.readframes(frames)
+        if not frames or len(raw) != frames * ch * sw:
+            raise ValueError(f"Empty or truncated WAV: {path.name}")
     if sw != 2:
         raise ValueError(f"Only 16-bit PCM WAV supported, got sampwidth={sw} in {path}")
     pcm = array("h")
@@ -33,6 +36,11 @@ def read_wav_mono_float(path: Path) -> tuple[int, list[float]]:
         mono = [x / 32768.0 for x in pcm]
     else:
         mono = [sum(pcm[i + c] for c in range(ch)) / (ch * 32768.0) for i in range(0, len(pcm), ch)]
+    # Reject silence/DC before normalization so gain cannot hide a bad cached take.
+    mean = sum(mono) / len(mono)
+    power = sum(x*x for x in mono) / len(mono) - mean*mean
+    if power < 1e-8:
+        raise ValueError(f"No usable signal in WAV: {path.name}")
     return sr, mono
 
 
@@ -410,7 +418,7 @@ def estimate_word_onset_acoustic(
     clause_timing: dict | None = None,
     lead_trim_sec: float = 0.0,
 ) -> float | None:
-    """结合干声停顿谷与分句区间，计算关键词在 vo_samples 内的精确起音秒数."""
+    """结合干声停顿谷与分句区间，估计关键词在 vo_samples 内的起音秒数."""
     if not tts_text or not word or not vo_samples:
         return None
 
@@ -572,6 +580,8 @@ def build_from_timeline(
                 if vo_out_dir and vo_samples:
                     write_wav_mono16(vo_out_dir / f"{sid}.wav", vo_samples, SR)
 
+        if effective_mode == "local-vo" and not vo_samples:
+            raise ValueError(f"{sid}: missing speech, refusing partial mix")
         if vo_samples:
             dur_sec = len(vo_samples) / SR
             audio_beats = max(2, math.ceil(dur_sec / beat_sec))
@@ -616,6 +626,10 @@ def build_from_timeline(
     total_sec = round(cur_beat * beat_sec, 2)
     total_frames = cur_beat * frames_per_beat
     tl["timingMode"] = f"local-gsv-{resolved_preset}" if vo_events else "gsv-estimate"
+    tl["voicePreset"] = resolved_preset
+    # Local calibration alone cannot certify an existing MP4 against the new axis.
+    if vo_events:
+        tl["pendingVideo"] = True
     tl["hasAudioTrack"] = True
     tl["totalBeats"] = cur_beat
     tl["totalSec"] = total_sec

@@ -9,7 +9,6 @@ import argparse
 import hashlib
 import re
 import validate_episode as validation
-import copy
 import fractions
 import json
 import os
@@ -94,6 +93,8 @@ def synth_episode_gsv(timeline: dict, vo_raw_dir: Path, preset: str, speed: floa
     vo_raw_dir.mkdir(parents=True, exist_ok=True)
     manifest_file = vo_raw_dir / "_gsv_cache.json"
     timings_file = vo_raw_dir / "_clause_timings.json"
+    hashes_file = vo_raw_dir / "_wav_sha256.json"
+    hashes = json.loads(hashes_file.read_text(encoding="utf-8")) if hashes_file.is_file() else {}
     cache = json.loads(manifest_file.read_text(encoding="utf-8")) if manifest_file.exists() else {}
     clause_timings = json.loads(timings_file.read_text(encoding="utf-8")) if timings_file.exists() else {}
 
@@ -111,7 +112,19 @@ def synth_episode_gsv(timeline: dict, vo_raw_dir: Path, preset: str, speed: floa
             continue
         cache_key = f"{preset}|{speed}|{'/'.join(clauses)}"
         out_wav = vo_raw_dir / f"{sid}.wav"
-        if reuse_vo and out_wav.exists() and cache.get(sid) == cache_key:
+        reusable = reuse_vo and out_wav.is_file() and cache.get(sid) == cache_key
+        if reusable:
+            try:
+                sync_audio_and_mix.read_wav_mono_float(out_wav)
+                digest = sha256_of(out_wav)
+                if sid in hashes and digest != hashes[sid]:
+                    reusable = False
+                elif sid not in hashes:  # Upgrade existing usable caches without re-synthesizing them.
+                    hashes[sid] = digest
+                    hashes_file.write_text(json.dumps(hashes, indent=2), encoding="utf-8")
+            except (OSError, EOFError, wave.Error, ValueError):
+                reusable = False
+        if reusable:
             print(f"  [GSV {i}/{len(shots)}] {sid} 命中缓存，跳过重算", file=sys.stderr)
             continue
 
@@ -126,7 +139,14 @@ def synth_episode_gsv(timeline: dict, vo_raw_dir: Path, preset: str, speed: floa
                 raise RuntimeError(f"GSV 合成失败 ({sid}): {r}")
             tmp_parts.append(part_wav)
 
+        for part in tmp_parts:
+            sync_audio_and_mix.read_wav_mono_float(part)
+        # Invalidate old metadata before replacing the audio. Interrupted runs can safely retry.
+        cache.pop(sid, None)
+        manifest_file.write_text(json.dumps(cache, ensure_ascii=False, indent=2), encoding="utf-8")
         part_durations = concat_clause_wavs(tmp_parts, out_wav, gap_sec=gap_sec)
+        hashes[sid] = sha256_of(out_wav)
+        hashes_file.write_text(json.dumps(hashes, indent=2), encoding="utf-8")
         for p in tmp_parts:
             p.unlink(missing_ok=True)
 
@@ -153,6 +173,7 @@ def mux_frames_iter_with_wav(frame_iter, total_frames: int, fps: int, wav_path: 
     v_stream.height = 1080
     v_stream.pix_fmt = "yuv420p"
     v_stream.time_base = fractions.Fraction(1, fps)
+    v_stream.gop_size = 2 * fps
     v_stream.options = {"crf": "18", "preset": "medium"}
 
     a_stream = out.add_stream("aac", rate=48000)
@@ -162,6 +183,8 @@ def mux_frames_iter_with_wav(frame_iter, total_frames: int, fps: int, wav_path: 
 
     for idx, frame in enumerate(frame_iter):
         vf = frame.reformat(width=1920, height=1080, format="yuv420p")
+        # PNG decoders mark every frame as I. Let x264 choose frame types.
+        vf.pict_type = av.video.frame.PictureType.NONE
         vf.pts = idx
         vf.time_base = fractions.Fraction(1, fps)
         for pkt in v_stream.encode(vf):
@@ -245,6 +268,10 @@ def render_mode_rerender(ep_id: str, total_frames: int, fps: int, mix_wav: Path,
 
 def build_elastic_frame_map(old_shots: list[dict], new_shots: list[dict], frames_per_beat: int, src_count: int) -> list[int]:
     """根据每镜新旧拍数生成帧索引映射：配音变长时优先定格延展镜尾静止帧 holdBeats，保护原速运动."""
+    if not old_shots or [sh["shotId"] for sh in old_shots] != [sh["shotId"] for sh in new_shots]:
+        raise ValueError("Preview shot IDs/order do not match the final axis")
+    if sum(sh["beats"] for sh in old_shots) * frames_per_beat != src_count:
+        raise ValueError("Preview frame count differs from the original timeline")
     mapping: list[int] = []
     old_cursor = 0
     for o_sh, n_sh in zip(old_shots, new_shots):
@@ -282,15 +309,55 @@ def render_mode_fast_remux(silent_mp4: Path, old_shots: list[dict], new_shots: l
     if not silent_mp4.exists():
         raise RuntimeError(f"fast-remux 需要提供存在的云端预览视频 --silent-mp4: {silent_mp4}")
 
-    in_v = av.open(str(silent_mp4))
-    src_frames = [f.reformat(width=1920, height=1080, format="yuv420p") for f in in_v.decode(video=0)]
-    in_v.close()
-    if not src_frames:
-        raise RuntimeError(f"无法从 {silent_mp4} 解码视频帧")
+    expected = sum(sh["beats"] for sh in old_shots) * round(0.5 * fps)
+    fmap = build_elastic_frame_map(old_shots, new_shots, round(0.5 * fps), expected)
 
-    fmap = build_elastic_frame_map(old_shots, new_shots, round(0.5 * fps), len(src_frames))
-    print(f"  [Fast-Remux] 源帧 {len(src_frames)} -> 弹性对齐 {len(fmap)} 帧，正在封装...", file=sys.stderr)
-    mux_frames_iter_with_wav((src_frames[i] for i in fmap), len(fmap), fps, mix_wav, out_mp4)
+    def frames():
+        # Only keep the current source frame, even for long previews or repeated holds.
+        with av.open(str(silent_mp4)) as stream:
+            if stream.streams.video[0].average_rate != fps:
+                raise ValueError("Unexpected preview FPS")
+            next_out = count = 0
+            for idx, source in enumerate(stream.decode(video=0)):
+                count += 1
+                while next_out < len(fmap) and fmap[next_out] == idx:
+                    yield source
+                    next_out += 1
+            if count != expected or next_out != len(fmap):
+                raise ValueError("Incomplete or unexpected preview frames")
+
+    mux_frames_iter_with_wav(frames(), len(fmap), fps, mix_wav, out_mp4)
+
+
+def preview_axis(video, current, pin, rules, visual):
+    """Pin the original preview timing before local calibration overwrites timeline.json."""
+    import av
+    digest = sha256_of(video)
+    saved = json.loads(pin.read_text(encoding="utf-8")) if pin.is_file() else {}
+    if saved.get("sha256") == digest:
+        axis = saved["timeline"]
+    elif str(current.get("timingMode", "")).startswith("local-gsv-"):
+        raise ValueError("Missing matching pre-calibration timeline. Restore the preview timeline or use rerender.")
+    else:
+        axis = current
+    errors, _ = validation.check_timeline_data(axis, rules, visual)
+    if errors or axis.get("episodeId") != current["episodeId"] or axis.get("bpm", 120) != 120:
+        raise ValueError("Invalid preview axis")
+    def signature(tl):
+        return [(sh["shotId"], sh.get("subtitleText"), sh.get("ttsText")) for sh in tl["shots"]]
+    if signature(axis) != signature(current):
+        raise ValueError("Preview text/order changed. Generate a fresh preview or use rerender.")
+    expected = 15 * sum(sh["beats"] for sh in axis["shots"])
+    with av.open(str(video)) as c:
+        v = c.streams.video[0]
+        if v.average_rate != 30 or (v.frames and v.frames != expected):
+            raise ValueError("Preview FPS/frame count mismatch")
+    if saved.get("sha256") != digest:
+        pin.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=pin.parent, delete=False, mode="w", encoding="utf-8") as out:
+            json.dump({"sha256": digest, "timeline": axis}, out, ensure_ascii=False)
+        os.replace(out.name, pin)
+    return axis["shots"]
 
 
 def sha256_of(p):
@@ -348,7 +415,6 @@ def main():
     out_mp4 = ws_ep_dir / "04_成片交付" / f"{ep_id}_{args.preset}_1080p30.mp4"
 
     tl_before = json.loads(tl_path.read_text(encoding="utf-8"))
-    old_shots = copy.deepcopy(tl_before.get("shots", []))
     fps = int(tl_before.get("fps", 30))
 
     script=ws_ep_dir / "01_文稿" / "04_script.json"
@@ -372,8 +438,18 @@ def main():
         errors,_=check(obj,h,vis)
         if errors:
             raise ValueError("Preflight blocked: "+str(len(errors))+" errors; run validate_episode.py")
+    differences = validation.check_script_timeline(doc, tl_before)
+    if differences:
+        raise ValueError("Script/timeline mismatch: " + " / ".join(differences))
+    if args.render_mode == "fast-remux":
+        cand_mp4 = Path(args.silent_mp4) if args.silent_mp4 else (ws_ep_dir / "04_成片交付" / f"V11_{ep_id}_preview_1080p30.mp4")
+        if cand_mp4.resolve() == out_mp4.resolve():
+            raise ValueError("Preview and final video must be different files")
+        old_shots = preview_axis(cand_mp4, tl_before, audio_dir / "_preview_axis.json", h, vis)
     synth_episode_gsv(tl_before, vo_raw_dir, args.preset, args.speed, args.reuse_vo)
 
+    if sha256_of(script) != script_hash or json.loads(tl_path.read_text(encoding="utf-8")) != tl_before:
+        raise ValueError("Inputs changed during synthesis")
     sync_res = sync_audio_and_mix.build_from_timeline(
         tl_path,
         mode="local-vo",
@@ -383,19 +459,44 @@ def main():
         preset=args.preset,
         speed=args.speed,
     )
+    if sync_res["voCount"] != len(tl_before["shots"]):
+        raise ValueError("Missing voice track(s)")
     mix_wav = Path(sync_res["mixWav"])
     shutil.copy2(mix_wav, audio_dir / f"{ep_id}_mix_48k.wav")
     gen_root.main()
 
     tl_after = json.loads(tl_path.read_text(encoding="utf-8"))
-    if args.render_mode == "rerender":
-        render_mode_rerender(ep_id, sync_res["totalFrames"], fps, mix_wav, out_mp4)
-    elif args.render_mode == "fast-remux":
-        cand_mp4 = Path(args.silent_mp4) if args.silent_mp4 else (ws_ep_dir / "04_成片交付" / f"V11_{ep_id}_preview_1080p30.mp4")
-        render_mode_fast_remux(cand_mp4, old_shots, tl_after["shots"], fps, mix_wav, out_mp4)
-
-    if args.render_mode!="audio-only":
-        publish_manifest(out_mp4,script,tl_after,pack,args.preset,script_hash)
+    if args.render_mode != "audio-only":
+        out_mp4.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=out_mp4.parent, prefix=".render-") as scratch:
+            tmp_video = Path(scratch) / out_mp4.name
+            if args.render_mode == "rerender":
+                render_mode_rerender(ep_id, sync_res["totalFrames"], fps, mix_wav, tmp_video)
+            else:
+                render_mode_fast_remux(cand_mp4, old_shots, tl_after["shots"], fps, mix_wav, tmp_video)
+            if json.loads(tl_path.read_text(encoding="utf-8")) != tl_after:
+                raise RuntimeError("Timeline changed during rendering")
+            approved = {key: value for key, value in tl_after.items() if key != "pendingVideo"}
+            publish_manifest(tmp_video, script, approved, pack, args.preset, script_hash)
+            # Keep the prior published pair until both new files have passed verification.
+            manifest = out_mp4.parent / "final_manifest.json"
+            previous = Path(scratch) / "previous.mp4"
+            if out_mp4.exists():
+                os.replace(out_mp4, previous)
+            try:
+                os.replace(tmp_video, out_mp4)
+                os.replace(tmp_video.parent / manifest.name, manifest)
+            except BaseException:
+                if previous.exists():
+                    os.replace(previous, out_mp4)
+                elif out_mp4.exists():
+                    os.replace(out_mp4, tmp_video)
+                raise
+            if json.loads(tl_path.read_text(encoding="utf-8")) == tl_after:
+                with tempfile.NamedTemporaryFile(dir=tl_path.parent, delete=False, mode="w", encoding="utf-8") as updated:
+                    json.dump(approved, updated, ensure_ascii=False, indent=2)
+                    updated.write("\n")
+                os.replace(updated.name, tl_path)
     print(json.dumps({
         "ok": True,
         "episodeId": ep_id,

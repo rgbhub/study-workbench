@@ -84,50 +84,36 @@ function safeSlug(s) {
     .slice(0, 80) || "note";
 }
 
-function extractUserSections(raw) {
-  const headings = [
-    "## 📝 学习笔记",
-    "## 📝 阅读批注",
-    "## 📝 看片笔记",
-    "## 📝 我的笔记与反例",
-    "## 🤖 AI 伴读与随堂自测记录"
-  ];
-  const saved = {};
-  for (const h of headings) {
-    const idx = raw.indexOf(h);
-    if (idx === -1) continue;
-    const afterHeading = idx + h.length;
-    const nextH2 = raw.indexOf("\n## ", afterHeading);
-    const nextSep = raw.indexOf("\n---", afterHeading);
-    let end = raw.length;
-    if (nextH2 !== -1) end = Math.min(end, nextH2);
-    if (nextSep !== -1) end = Math.min(end, nextSep);
-    const slice = raw.slice(afterHeading, end).trim();
-    // Skip untouched placeholder lines
-    const meaningful = slice
-      .replace(/^>\s*随时(?:划词|对).*$/gm, "")
-      .replace(/^-\s*我用自己的话复述本课核心：\s*$/gm, "")
-      .replace(/^-\s*还没完全打通的疑问：\s*$/gm, "")
-      .replace(/^-\s*我自己的直觉比喻或易混场景：\s*$/gm, "")
-      .replace(/^-\s*$/gm, "")
-      .trim();
-    if (meaningful.length > 0) {
-      saved[h] = slice;
-    }
+// A divider may be inside a user's notes. Only the next H2 closes this section.
+function userSections(body) {
+  const headers = [...body.matchAll(/^##[ \t]+([^\n\r]+)/gm)];
+  const sections = new Map();
+  for (let i = 0; i < headers.length; i++) {
+    const title = headers[i][1].trim();
+    const key = title.match(/^(?:📝\s*(学习笔记|阅读批注|看片笔记|我的笔记与反例)|🤖\s*(AI 伴读与随堂自测)(?:记录)?)(?=$|[\s（(])/u);
+    if (!key) continue;
+    const name = key[1] || key[2];
+    if (sections.has(name)) throw new Error("同一页有多个同名笔记区，需手工合并：" + name);
+    const start = headers[i].index;
+    const end = headers[i + 1]?.index ?? body.length;
+    sections.set(name, { start, end, text: body.slice(start, end) });
   }
-  return saved;
+  return sections;
 }
 
-function replaceSection(raw, heading, savedSlice) {
-  const idx = raw.indexOf(heading);
-  if (idx === -1) return raw.trimEnd() + `\n\n${heading}\n\n${savedSlice}\n`;
-  const afterHeading = idx + heading.length;
-  const nextH2 = raw.indexOf("\n## ", afterHeading);
-  const nextSep = raw.indexOf("\n---", afterHeading);
-  let end = raw.length;
-  if (nextH2 !== -1) end = Math.min(end, nextH2);
-  if (nextSep !== -1) end = Math.min(end, nextSep);
-  return raw.slice(0, afterHeading) + `\n\n${savedSlice}\n` + raw.slice(end);
+function preserveUserSections(existing, incoming) {
+  const old = userSections(existing);
+  const next = userSections(incoming);
+  // Replace from right to left to keep the original character offsets valid.
+  let body = incoming;
+  for (const [key, section] of [...next].reverse()) {
+    const saved = old.get(key);
+    if (!saved) continue;
+    body = body.slice(0, section.start) + saved.text.trimEnd() + "\n\n" + body.slice(section.end);
+    old.delete(key);
+  }
+  for (const item of old.values()) body = body.trimEnd() + "\n\n" + item.text;
+  return body;
 }
 
 function setFmScalarOrList(fmBlock, key, value) {
@@ -149,9 +135,16 @@ function setFmScalarOrList(fmBlock, key, value) {
 function mergeWithExistingNote(existingRaw, incomingRaw) {
   const oldP = parseFrontmatter(existingRaw);
   const newP = parseFrontmatter(incomingRaw);
-  if (!oldP.hasFm || !newP.hasFm) return incomingRaw;
+  if (!oldP.hasFm || !newP.hasFm) throw new Error("已有文件缺少可合并的元数据，已停止覆盖");
+  for (const key of ["course", "type", "episode_id", "lesson_id"]) {
+    if (oldP.fm[key] && newP.fm[key] !== oldP.fm[key]) throw new Error("同路径课程标识不一致：" + key);
+  }
 
   let fmText = newP.rawFm;
+  if (/^\d+$/.test(String(oldP.fm.stage ?? ""))) {
+    const line = "stage: " + oldP.fm.stage;
+    fmText = /^stage:.*$/m.test(fmText) ? fmText.replace(/^stage:.*$/m, line) : fmText + "\n" + line;
+  }
   const oldStatus = String(oldP.fm.status || "").toLowerCase();
   if (oldStatus && oldStatus !== "todo") {
     fmText = setFmScalarOrList(fmText, "status", oldP.fm.status);
@@ -166,11 +159,7 @@ function mergeWithExistingNote(existingRaw, incomingRaw) {
     fmText = setFmScalarOrList(fmText, "practice_done", true);
   }
 
-  let body = newP.body;
-  const savedSections = extractUserSections(existingRaw);
-  for (const [heading, slice] of Object.entries(savedSections)) {
-    body = replaceSection(body, heading, slice);
-  }
+  const body = preserveUserSections(oldP.body, newP.body);
   return `---\n${fmText.trim()}\n---\n${body.replace(/^\r?\n/, "")}`;
 }
 
@@ -385,6 +374,7 @@ function run() {
 
     // Preflight plan ALL items first (all-or-nothing path & merge validation before writing a single byte)
     const writePlan = [];
+    const targets = new Set();
     for (const item of items) {
       const dest = resolveSafeDestination(item.relPath, vaultRoot, studioRoot);
       const isText = typeof item.content === "string" || /\.(md|txt|json|ts|tsx|py|mjs|js|css)$/i.test(dest.absPath);
@@ -392,21 +382,50 @@ function run() {
         ? (typeof item.content === "string" ? item.content : item.contentBuffer.toString("utf8"))
         : null;
 
-      let finalContent = textVal;
+      const key = process.platform === "win32" ? dest.absPath.toLowerCase() : dest.absPath;
+      if (targets.has(key)) throw new Error("交付包内目标路径重复：" + dest.relNormalized);
+      targets.add(key);
+      const existing = fs.existsSync(dest.absPath) ? fs.readFileSync(dest.absPath) : null;
+      let bytes = isText ? Buffer.from(textVal, "utf8") : item.contentBuffer;
       let merged = false;
-      if (!forceOverwrite && isText && dest.area === "vault" && dest.absPath.toLowerCase().endsWith(".md") && fs.existsSync(dest.absPath)) {
-        const existingRaw = fs.readFileSync(dest.absPath, "utf8");
-        finalContent = mergeWithExistingNote(existingRaw, textVal);
+      if (existing && !existing.equals(bytes) && !forceOverwrite) {
+        if (dest.area !== "vault" || !dest.absPath.toLowerCase().endsWith(".md")) {
+          throw new Error("目标已有不同内容：" + dest.relNormalized + "。请用新的课程集号，或核对后显式 --overwrite");
+        }
+        bytes = Buffer.from(mergeWithExistingNote(existing.toString("utf8"), textVal), "utf8");
         merged = true;
       }
-      writePlan.push({ item, dest, isText, finalContent, merged });
+      writePlan.push({ dest, bytes, merged, existing });
     }
 
-    for (const { item, dest, isText, finalContent, merged } of writePlan) {
-      if (!dryRun) {
+    // Keep the originals outside the indexed course tree, even on explicit overwrite.
+    const backups = new Map();
+    for (const { dest, bytes, merged, existing } of writePlan) {
+      const unchanged = existing && existing.equals(bytes);
+      if (!dryRun && !unchanged) {
         fs.mkdirSync(path.dirname(dest.absPath), { recursive: true });
-        if (isText) fs.writeFileSync(dest.absPath, finalContent, "utf8");
-        else fs.writeFileSync(dest.absPath, item.contentBuffer);
+        if (existing) {
+          const isVault = dest.area === "vault";
+          const root = isVault ? vaultRoot : studioRoot;
+          if (!backups.has(root)) {
+            const folder = path.join(root, isVault ? ".workbench" : ".handoff", "backups");
+            fs.mkdirSync(folder, { recursive: true });
+            backups.set(root, fs.mkdtempSync(path.join(folder, "receive-")));
+          }
+          const backup = path.join(backups.get(root), dest.relNormalized + ".bak");
+          fs.mkdirSync(path.dirname(backup), { recursive: true });
+          fs.writeFileSync(backup, existing, { flag: "wx" });
+          const tmp = dest.absPath + "." + process.pid + ".receive-tmp";
+          fs.writeFileSync(tmp, bytes, { flag: "wx" });
+          try {
+            if (!fs.readFileSync(dest.absPath).equals(existing)) throw new Error("接包期间原文件已更改：" + dest.relNormalized);
+            fs.renameSync(tmp, dest.absPath);
+          } finally {
+            if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
+          }
+        } else {
+          fs.writeFileSync(dest.absPath, bytes, { flag: "wx" });
+        }
       }
 
       if (dest.area === "vault") {
@@ -422,7 +441,7 @@ function run() {
       landed.push({
         path: dest.absPath,
         rel: `${dest.area}:${dest.relNormalized}`,
-        mode: merged ? "merged" : "written"
+        mode: unchanged ? "unchanged" : merged ? "merged" : "written"
       });
     }
 
@@ -467,6 +486,7 @@ function run() {
     const summary = {
       ok: validations.every((v) => v.ok),
       dryRun,
+      backupDirs: [...backups.values()],
       landedCount: landed.length,
       landed,
       touchedCourses: Array.from(touchedCourses),
@@ -482,6 +502,7 @@ function run() {
       for (const l of landed) {
         console.log(`  - [${l.mode || l.action}] ${l.rel || l.output || ""}`);
       }
+      for (const folder of backups.values()) console.log("原文件备份 " + folder);
       for (const v of validations) {
         console.log(`\n${v.ok ? "✅ 质检通过" : "❌ 质检未通过"} (${v.course}):\n${v.report}`);
       }

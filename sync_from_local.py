@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sync expanded Study Workbench v3.5 files into this clean GitHub publication repo.
+"""Sync Study Workbench v4 files into this clean GitHub publication repo.
 
 Strictly excludes secrets (data.json apiKey, .env, bili-cookies.txt), nested .git
 folders, node_modules, huge rendered MP4/WAV deliverables, Syncthing drafts,
@@ -104,11 +104,11 @@ def sync() -> None:
     for root_file in ["AGENTS.md", "CLAUDE.md", "package.json"]:
         total += copy_file(LOCAL_ROOT / root_file, REPO_ROOT / root_file)
 
-    # 0.5. Unified End-to-End Pipeline (intake -> 4-track specs -> receive -> concept_cards)
+    # 0.5. Unified End-to-End Pipeline (intake -> 5-track specs -> receive -> concept_cards)
     total += copy_tree_filtered(
         LOCAL_ROOT / "pipeline",
         REPO_ROOT / "pipeline",
-        skip_dir_names={".git", "__pycache__", ".venv", "staging"},
+        skip_dir_names={".git", "__pycache__", ".venv", "staging", "network-switch"},
         skip_file_names=set(),
         skip_exts={".pyc"},
     )
@@ -192,7 +192,15 @@ def sync() -> None:
         total += copy_file(us_src / uf, us_dst / uf)
 
     # 3. Study Workbench dedicated Agent Skills
-    for sk in ["study-ingest", "study-workbench-system", "study-companion", "study-text-lesson", "video-triage", "gsv-tts"]:
+    for sk in [
+        "study-ingest",
+        "study-workbench-system",
+        "study-companion",
+        "study-text-lesson",
+        "study-video-studio",
+        "video-triage",
+        "gsv-tts",
+    ]:
         total += copy_tree_filtered(
             LOCAL_ROOT / ".agents" / "skills" / sk,
             REPO_ROOT / ".agents" / "skills" / sk,
@@ -219,6 +227,9 @@ def run_security_audit() -> None:
         if ".git" in p.parts or not p.is_file():
             continue
         rel = str(p.relative_to(REPO_ROOT))
+        if "network-switch" in p.parts:
+            hits.append(f"FORBIDDEN_DIR:{rel}")
+            continue
         if p.name in FORBIDDEN_FILENAMES:
             hits.append(f"FORBIDDEN_FILE:{rel}")
             continue

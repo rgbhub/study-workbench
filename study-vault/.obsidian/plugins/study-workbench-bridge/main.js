@@ -239,13 +239,26 @@ function buildTimelineShotsFromSegs(segs) {
   return shots;
 }
 
+// Studio stores the released axis in the manifest. Old courses and external videos use a sidecar.
+function readStudyTimeline(v11Dir) {
+  if (!v11Dir) return null;
+  const manifest = path.join(v11Dir, "04_成片交付", "final_manifest.json");
+  const published = fs.existsSync(manifest);
+  const file = published ? manifest : path.join(v11Dir, "02_导演与时间轴", "timeline.json");
+  if (!fs.existsSync(file)) return null;
+  const doc = JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
+  if (published && (doc.schema !== "wb.final.v1" || !doc.episodeId ||
+      doc.episodeId !== doc.timeline?.episodeId || doc.episodeId !== path.basename(v11Dir))) return null;
+  const axis = published ? doc.timeline : doc;
+  if (!Array.isArray(axis?.shots) || !(Number(axis.bpm ?? 120) > 0) ||
+      !axis.shots.every(s => Number.isFinite(Number(s?.beats)) && Number(s.beats) > 0)) return null;
+  return axis;
+}
+
 function hasSubtitleShots(v11Dir) {
-  if (!v11Dir) return false;
   try {
-    const tlPath = path.join(v11Dir, "02_导演与时间轴", "timeline.json");
-    if (!fs.existsSync(tlPath)) return false;
-    const tl = JSON.parse(fs.readFileSync(tlPath, "utf8").replace(/^\uFEFF/, ""));
-    return Array.isArray(tl.shots) && tl.shots.some((sh) => String(sh.subtitleText || sh.ttsText || "").trim().length > 0);
+    const tl = readStudyTimeline(v11Dir);
+    return !!tl?.shots.some(sh => String(sh.subtitleText || sh.ttsText || "").trim());
   } catch (_) {
     return false;
   }
@@ -277,24 +290,23 @@ function parseEnvFile(envPath) {
 function getSurroundingShots(v11Dir, sec, windowSec = 22) {
   if (!v11Dir) return [];
   try {
-    const tlPath = path.join(v11Dir, "02_导演与时间轴", "timeline.json");
-    if (!fs.existsSync(tlPath)) return [];
-    const tl = JSON.parse(fs.readFileSync(tlPath, "utf8").replace(/^\uFEFF/, ""));
+    const tl = readStudyTimeline(v11Dir);
+    if (!tl) return [];
     const bpm = Number(tl.bpm) || 120;
     const spb = 60 / bpm;
     let cur = 0;
     const res = [];
     for (const sh of tl.shots || []) {
-      const dur = ((Number(sh.beats) || 0) + (Number(sh.holdBeats) || 0)) * spb;
+      const dur = Number(sh.beats) * spb; // beats already includes the hold
       const start = cur;
-      const end = cur + dur;
+      const end = Math.round((cur + dur) * 1e6) / 1e6;
       if (end >= sec - windowSec && start <= sec + windowSec) {
         const text = (sh.subtitleText || sh.ttsText || "").trim();
         if (text) {
           res.push({
             shotId: sh.shotId,
             timeRange: `${formatTime(start)}-${formatTime(end)}`,
-            isCurrent: sec >= start && sec <= end,
+            isCurrent: sec >= start && sec < end,
             text,
             emphasis: sh.emphasisWords || []
           });
@@ -2254,6 +2266,64 @@ class StudyImportModal extends Modal {
 }
 
 /* ==================== MAIN PLUGIN ==================== */
+// Local study videos only. Capture before the editor, scrolling and native media controls.
+function studyVideoKeys(workspace) {
+  const lastSeek = new WeakMap();
+  return (event) => {
+    const space = event.code === "Space" || event.key === " ";
+    const dir = event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0;
+    if ((!space && !dir) || event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+        event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
+    const doc = event.currentTarget.document;
+    const target = event.target;
+    if (!target?.closest || doc.querySelector(".modal-container, .prompt, .menu, .swb-vl-lightbox, dialog[open]")) return;
+    const direct = target.closest("video.swb-video");
+    if (!direct && (target.isContentEditable || target.closest(
+      'input,textarea,select,button,a[href],audio,video,iframe,webview,[role="textbox"],[role="slider"],[role="button"],.cm-content,.workspace-ribbon,.workspace-split.mod-sidedock'
+    ))) return;
+    const leaf = workspace.activeLeaf?.view?.containerEl;
+    const full = doc.fullscreenElement;
+    const area = full || leaf;
+    if (!area || area.ownerDocument !== doc) return;
+    if (!direct && target !== doc.body && target !== doc.documentElement && !area.contains(target)) return;
+    const visible = v => {
+      if (!v.isConnected || v.error || !v.getClientRects().length ||
+          v.closest(".is-reading-mode, [inert], [aria-hidden=true]")) return false;
+      if (!v.paused || full) return true;
+      const bounds = v.getBoundingClientRect();
+      const pane = area.getBoundingClientRect();
+      return bounds.bottom > Math.max(0, pane.top) && bounds.top < Math.min(event.currentTarget.innerHeight, pane.bottom);
+    };
+    let video = direct;
+    if (!video) {
+      const videos = [...area.querySelectorAll("video.swb-video")].filter(visible);
+      const playing = videos.filter(v => !v.paused);
+      video = playing.length === 1 ? playing[0] : videos.length === 1 ? videos[0] : null;
+    }
+    if (!video || !area.contains(video) || !visible(video)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (space) {
+      if (event.repeat) return;
+      if (video.paused) video.play().catch(err => {
+        if (err.name !== "AbortError") new Notice("视频暂时无法播放，请检查文件。");
+      });
+      else video.pause();
+      return;
+    }
+    const last = lastSeek.get(video);
+    if (event.repeat && last?.dir === dir && event.timeStamp - last.time < 130) return;
+    lastSeek.set(video, {dir, time: event.timeStamp});
+    seekStudyVideo(video, dir);
+  };
+}
+
+function seekStudyVideo(video, direction) {
+  const end = Number.isFinite(video.duration) ? video.duration : Infinity;
+  const next = Math.max(0, Math.min(end, video.currentTime + direction * 5));
+  if (Number.isFinite(next) && video.currentTime !== next) video.currentTime = next;
+}
+
 module.exports = class StudyWorkbenchBridge extends Plugin {
   async onload() {
     await this.loadSettings();
@@ -2268,6 +2338,12 @@ module.exports = class StudyWorkbenchBridge extends Plugin {
     this.pendingSeek = null;
     this.dashboardContainers = new Set();
     this.dashboardRefreshTimer = null;
+
+    const onVideoKey = studyVideoKeys(this.app.workspace);
+    this.registerDomEvent(window, "keydown", onVideoKey, true);
+    this.registerEvent(this.app.workspace.on("window-open", (_, win) => {
+      this.registerDomEvent(win, "keydown", onVideoKey, true);
+    }));
 
     this.statusBarEl = this.addStatusBarItem();
     this.statusBarEl.setText("🎓 工作台就绪");
@@ -2561,19 +2637,29 @@ module.exports = class StudyWorkbenchBridge extends Plugin {
         attr: { controls: "true", preload: "metadata" }
       });
       video.src = toLocalMediaUrl(rawPath);
+      video.tabIndex = 0;
+      video.setAttribute("aria-keyshortcuts", "Space ArrowLeft ArrowRight");
+      video.title = "空格 播放或暂停 · ← 后退 5 秒 · → 前进 5 秒";
+      wrap.addEventListener("click", event => {
+        if (event.detail && event.target.closest("video.swb-video, button.swb-btn") &&
+            !wrap.classList.contains("is-reading-mode") &&
+            !event.target.closest(".swb-btn-primary") && !wrap.ownerDocument.querySelector(".modal-container")) {
+          video.focus({ preventScroll: true });
+        }
+      });
       this.ensureSharpenSvg();
 
       const toolbar = wrap.createDiv({ cls: "swb-toolbar" });
 
       const btnBack = toolbar.createEl("button", { cls: "swb-btn", text: "⏪ -5s" });
       btnBack.addEventListener("click", () => {
-        video.currentTime = Math.max(0, video.currentTime - 5);
+        seekStudyVideo(video, -1);
         this.syncContext(video, rawPath, true, badge, null, sourcePath);
       });
 
       const btnFwd = toolbar.createEl("button", { cls: "swb-btn", text: "⏩ +5s" });
       btnFwd.addEventListener("click", () => {
-        video.currentTime = Math.min(video.duration || video.currentTime + 5, video.currentTime + 5);
+        seekStudyVideo(video, 1);
         this.syncContext(video, rawPath, true, badge, null, sourcePath);
       });
 
@@ -2705,6 +2791,7 @@ module.exports = class StudyWorkbenchBridge extends Plugin {
             if (expandBtn) expandBtn.click();
           }
           this.activeVideoEl.currentTime = sec;
+          this.activeVideoEl.focus({ preventScroll: true });
           this.activeVideoEl.play().catch(() => {});
           this.syncContext(this.activeVideoEl, this.activeVideoPath, true);
           new Notice(`已跳转到 ${formatTime(sec)}`);
@@ -2900,7 +2987,8 @@ module.exports = class StudyWorkbenchBridge extends Plugin {
       const fm = this.getFrontmatter(file);
       const segs = file.path.split("/");
       const folderCourse = segs[1];
-      if (!folderCourse) continue;
+      if (!folderCourse || fm.archived === true || fm.status === "archived" ||
+          segs.slice(1, -1).some(part => /^(?:_?归档|_?archive(?:d)?(?:$|[-_ ])|\.v11-stage-)/i.test(part))) continue;
       const cid = fm.course || folderCourse;
       const c = ensureCourse(cid);
 
