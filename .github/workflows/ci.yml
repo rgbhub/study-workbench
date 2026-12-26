@@ -11,14 +11,19 @@ permissions:
 
 jobs:
   node-tests:
-    name: Node.js Regression & Lesson Validator
-    runs-on: ubuntu-latest
+    name: Node.js Regression & Validator (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: "20"
       - name: Syntax-check JavaScript & Obsidian plugin
+        shell: bash
         run: |
           node --check pipeline/receive.mjs
           node --check pipeline/paths.mjs
@@ -28,11 +33,16 @@ jobs:
           node --check study-vault/_scripts/import_external_video.mjs
           node --check study-vault/.obsidian/plugins/study-workbench-bridge/main.js
       - name: Run Node.js regression suite & lesson validation
+        shell: bash
         run: npm test
 
   python-tests:
-    name: Python Pipeline & Video Studio Tests
-    runs-on: ubuntu-latest
+    name: Python Pipeline & Video Studio (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -42,9 +52,9 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install PyYAML Pillow av
-      - name: Bytecode-compile all Python modules
+      - name: Bytecode-compile all Python modules (strict SyntaxWarning check)
         run: |
-          python -m compileall -q pipeline study-video-studio/engine/scripts study-video-studio/scripts tools sync_from_local.py
+          python -W error::SyntaxWarning -m compileall -q pipeline study-video-studio/engine/scripts study-video-studio/scripts tools sync_from_local.py
       - name: Run pipeline unit tests
         run: python -m unittest discover -s pipeline/tests -p "*_unit.py" -v
       - name: Run video pipeline smoke tests
@@ -74,19 +84,32 @@ jobs:
           npm run typecheck
 
   hygiene-check:
-    name: Security & OSS Hygiene Gate
+    name: Security, Manifest & OSS Hygiene Gate
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Verify required OSS files and zero leaked secrets
+      - name: Verify required OSS files, manifest sync, and zero leaked secrets
         run: |
           test -f LICENSE
           test -f SECURITY.md
           test -f CONTRIBUTING.md
           test -f README.md
+          test -f manifest.json
+          test -f versions.json
           python - <<'PY'
+          import json
           import re
           from pathlib import Path
+
+          root = Path(".")
+          pkg = json.loads((root / "package.json").read_text(encoding="utf-8"))
+          root_mf = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+          plug_mf = json.loads((root / "study-vault/.obsidian/plugins/study-workbench-bridge/manifest.json").read_text(encoding="utf-8"))
+          versions = json.loads((root / "versions.json").read_text(encoding="utf-8"))
+
+          assert root_mf == plug_mf, "Root manifest.json and plugin manifest.json must stay identical"
+          assert root_mf["version"] == pkg["version"], f"manifest version {root_mf['version']} != package.json {pkg['version']}"
+          assert root_mf["version"] in versions, f"versions.json missing entry for {root_mf['version']}"
 
           forbidden_names = {".env", "data.json", "bili-cookies.txt", "cookies.txt"}
           patterns = [
@@ -94,7 +117,6 @@ jobs:
               ("GitHub PAT", re.compile(r"gh[po]_[A-Za-z0-9]{20,}")),
               ("Bilibili session cookie", re.compile(r"SESSDATA\s*[=:]\s*[A-Za-z0-9%]{12,}")),
           ]
-          root = Path(".")
           hits = []
           for p in root.rglob("*"):
               if ".git" in p.parts or "node_modules" in p.parts:
@@ -115,5 +137,5 @@ jobs:
                       hits.append(f"Secret pattern ({label}) in {p}")
           if hits:
               raise SystemExit("\n".join(hits))
-          print("Hygiene check passed: 0 forbidden files, 0 secret patterns.")
+          print("Hygiene check passed: manifests synced, 0 forbidden files, 0 secret patterns.")
           PY

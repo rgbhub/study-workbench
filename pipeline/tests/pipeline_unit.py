@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for Study Workbench core Python pipeline & security guards.
+"""Unit tests for Study Workbench core Python pipeline, extraction & security guards.
 
 Run with:
   python -m unittest discover -s pipeline/tests -p "*_unit.py" -v
@@ -16,10 +16,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "pipeline"))
 sys.path.insert(0, str(ROOT / "pipeline" / "adapters"))
+sys.path.insert(0, str(ROOT / "study-video-studio" / "engine" / "scripts"))
 
 import paths
 import receive_zip
 import concept_cards
+import doc_extract
+import gsv_text_guard
 
 
 class PathsTests(unittest.TestCase):
@@ -76,6 +79,48 @@ class ReceiveZipSecurityTests(unittest.TestCase):
                 zf.writestr(info, "/etc/passwd")
             with self.assertRaises(ValueError):
                 receive_zip.safe_extract(zpath, out)
+
+
+class DocExtractTests(unittest.TestCase):
+    def test_plain_text_utf8_and_gb18030_detection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            md_utf8 = Path(tmp) / "sample_utf8.md"
+            md_utf8.write_bytes("# 神经可塑性\n\n突触权重随活动增强。".encode("utf-8-sig"))
+            res = doc_extract.extract_plain_text(md_utf8)
+            self.assertEqual(res["kind"], "text")
+            self.assertIn("神经可塑性", res["markdown"])
+            self.assertFalse(res["needs_ocr"])
+
+            txt_gb = Path(tmp) / "sample_gb.txt"
+            txt_gb.write_bytes("主动回忆强化长时记忆提取。".encode("gb18030"))
+            res_gb = doc_extract.extract_plain_text(txt_gb)
+            self.assertIn("主动回忆", res_gb["markdown"])
+
+    def test_html_fragment_cleanup(self):
+        html_src = "<html><body><h1>Title</h1><script>alert(1)</script><p>Hello &amp; world</p></body></html>"
+        text = doc_extract._html_fragment_to_text(html_src)
+        self.assertIn("Title", text)
+        self.assertIn("Hello & world", text)
+        self.assertNotIn("alert(1)", text)
+
+
+class GsvTextGuardTests(unittest.TestCase):
+    def test_scientific_symbol_verbalization(self):
+        cleaned = gsv_text_guard.sanitize_for_gsv("5'→3'方向合成mRNA，结合Ca²⁺与GTP（约2.4 Å）")
+        self.assertIn("五撇向三撇", cleaned)
+        self.assertIn("信使RNA", cleaned)
+        self.assertIn("钙离子", cleaned)
+        self.assertIn("三磷酸鸟苷", cleaned)
+        self.assertNotIn("（", cleaned)
+        self.assertTrue(cleaned.endswith("。"))
+
+    def test_clause_splitting_respects_max_length(self):
+        long_text = "第一句讲清楚神经元静息电位的来源，第二句说明钾离子外流与钠钾泵的平衡关系，第三句给出膜电位负七十毫伏的数值验证，第四句总结适用边界与反例。"
+        chunks = gsv_text_guard.split_gsv_clauses(long_text, max_len=36)
+        self.assertGreaterEqual(len(chunks), 2)
+        for ch in chunks:
+            self.assertLessEqual(len(ch), 45)
+            self.assertTrue(ch[-1] in "。！？")
 
 
 class ConceptCardsTests(unittest.TestCase):

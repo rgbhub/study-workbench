@@ -1,6 +1,6 @@
 {
   "name": "study-workbench",
-  "version": "4.2.0",
+  "version": "4.2.1",
   "private": false,
   "license": "MIT",
   "description": "Open-source AI-native study workbench: multi-format ingestion pipeline, lossless Obsidian knowledge vault & companion plugin, and programmatic Remotion + GSAP educational video studio.",

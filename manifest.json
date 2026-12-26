@@ -1,0 +1,10 @@
+{
+  "id": "study-workbench-bridge",
+  "name": "Study Workbench Bridge",
+  "version": "4.2.1",
+  "minAppVersion": "1.4.0",
+  "description": "Obsidian study console with a live learning dashboard, lossless AI handoff importer, streaming AI study companion, and synchronized local video playback controls.",
+  "author": "Zengbo Ren",
+  "authorUrl": "https://github.com/rgbhub",
+  "isDesktopOnly": true
+}

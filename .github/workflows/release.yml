@@ -1,0 +1,73 @@
+name: Release Obsidian Plugin & Checksums
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to package (e.g. v4.2.1)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & Publish BRAT-Compatible Release Assets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "20"
+      - name: Run Node.js tests before releasing
+        run: npm test
+      - name: Verify version parity & stage BRAT plugin assets
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          TAG="${INPUT_TAG:-${GITHUB_REF_NAME}}"
+          VER="${TAG#v}"
+          echo "RELEASE_TAG=${TAG}" >> "$GITHUB_ENV"
+          echo "RELEASE_VER=${VER}" >> "$GITHUB_ENV"
+
+          python3 - "$VER" <<'PY'
+          import json, sys
+          from pathlib import Path
+          ver = sys.argv[1]
+          root_mf = json.loads(Path("manifest.json").read_text(encoding="utf-8"))
+          plug_mf = json.loads(Path("study-vault/.obsidian/plugins/study-workbench-bridge/manifest.json").read_text(encoding="utf-8"))
+          assert root_mf == plug_mf, "manifest.json mismatch between root and plugin dir"
+          assert root_mf["version"] == ver, f"manifest.json version ({root_mf['version']}) != tag ({ver})"
+          print(f"Verified manifest version {ver}")
+          PY
+
+          mkdir -p release-dist
+          cp study-vault/.obsidian/plugins/study-workbench-bridge/main.js release-dist/main.js
+          cp study-vault/.obsidian/plugins/study-workbench-bridge/manifest.json release-dist/manifest.json
+          cp study-vault/.obsidian/plugins/study-workbench-bridge/styles.css release-dist/styles.css
+          (cd release-dist && sha256sum main.js manifest.json styles.css > SHA256SUMS.txt)
+          cat release-dist/SHA256SUMS.txt
+      - name: Create or update GitHub Release with BRAT assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" \
+              release-dist/main.js \
+              release-dist/manifest.json \
+              release-dist/styles.css \
+              release-dist/SHA256SUMS.txt \
+              --clobber
+          else
+            gh release create "${RELEASE_TAG}" \
+              release-dist/main.js \
+              release-dist/manifest.json \
+              release-dist/styles.css \
+              release-dist/SHA256SUMS.txt \
+              --title "${RELEASE_TAG} — Study Workbench" \
+              --generate-notes
+          fi
