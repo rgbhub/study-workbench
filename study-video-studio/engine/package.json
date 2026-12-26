@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@remotion/noise": "4.0.548",
+    "@remotion/noise": "4.0.551",
     "@remotion/paths": "4.0.548",
     "gsap": "^3.15.1",
     "katex": "^0.16.11",
