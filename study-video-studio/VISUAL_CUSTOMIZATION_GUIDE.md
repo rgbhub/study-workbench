@@ -8,17 +8,17 @@
 
 ## 一、改完代码后怎么看效果与重新打包（三行命令）
 
-```powershell
+```bash
 # 1. 启动交互式 Remotion Studio 实时拖动看每一帧（最适合调视觉样式）
-cd d:\agent\study-video-studio\engine
-C:\Users\Mechrevo\AppData\Local\Programs\nodejs\npm.cmd run studio
+cd study-video-studio/engine
+npm run studio
 
 # 2. 一键抽 6–9 帧拼图快速对比改动前后的整体观感
-C:\Users\Mechrevo\AppData\Local\Programs\Python\Python39\python.exe scripts/render_contact_sheet.py --episode Math-Demo-E01
-C:\Users\Mechrevo\AppData\Local\Programs\Python\Python39\python.exe scripts/render_contact_sheet.py --episode Psych-Demo-E01
+python scripts/render_contact_sheet.py --episode Math-Demo-E01
+python scripts/render_contact_sheet.py --episode Psych-Demo-E01
 
 # 3. 改满意后，一键产出 Merged (dist/*.zip) + Modular Split (dist/split/*.zip) + 上传指南
-C:\Users\Mechrevo\AppData\Local\Programs\Python\Python39\python.exe d:\agent\study-video-studio\scripts\build_cloud_bundle.py --all
+python ../scripts/build_cloud_bundle.py --all
 ```
 
 ---

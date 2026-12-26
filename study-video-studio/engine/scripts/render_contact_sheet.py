@@ -35,8 +35,8 @@ def find_browser() -> str:
 
 def find_npx() -> str:
     for c in [
-        r"C:\Users\Mechrevo\AppData\Local\Programs\nodejs\npx.cmd",
         shutil.which("npx") or "",
+        str(Path.home() / "AppData" / "Local" / "Programs" / "nodejs" / "npx.cmd"),
     ]:
         if c and Path(c).exists():
             return c

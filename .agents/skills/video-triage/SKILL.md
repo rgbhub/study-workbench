@@ -43,7 +43,7 @@ description: >
 固定 Python 解释器：
 
 ```powershell
-$py = "C:\Users\Mechrevo\AppData\Local\Programs\Python\Python39\python.exe"
+$py = (Get-Command python -ErrorAction SilentlyContinue).Source
 $env:PATH = "D:\agent\tools;" + $env:PATH
 ```
 

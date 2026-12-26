@@ -14,7 +14,7 @@
 python D:/agent/pipelines/bio-video-voice/audit.py D:/agent/tmp/ch10
 ```
 
-（本机没有裸 `python` 命令时用 `/c/Users/Mechrevo/AppData/Local/Programs/Python/Python39/python.exe`。）
+（若系统 PATH 未配置裸 `python` 命令，请改用本地 Python 3.9+ 解释器绝对路径。）
 
 输出会按集列出：有没有 mp4、时长、timeline、文稿、音效轨、镜数、轴长。
 
@@ -262,7 +262,7 @@ npx tsc --noEmit     # 必须退出码 0 才往下走
 
 ```
 Error: EPERM: operation not permitted, mkdtemp
-  'C:\Users\Mechrevo\AppData\Local\Temp\puppeteer_dev_chrome_profile-XXXXXX'
+  '<TEMP_DIR>\puppeteer_dev_chrome_profile-XXXXXX'
 ```
 
 **修法**：跑脚本前设 TEMP/TMP 到一个短路径可写目录（必须是 `D:\` 下，别用中文路径）：

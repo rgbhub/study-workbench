@@ -25,7 +25,7 @@ from paths import VAULT_ROOT, ensure_utf8_stdio
 
 
 def parse_legacy_cards_md(text: str) -> list[dict[str, Any]]:
-    """Parse legacy `# Title` + `**ID**: \`slug\`` multi-card markdown files."""
+    r"""Parse legacy `# Title` + `**ID**: \`slug\`` multi-card markdown files."""
     blocks = re.split(r"\n(?=# )", text)
     cards: list[dict[str, Any]] = []
     for raw in blocks:
