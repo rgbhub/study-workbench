@@ -1,10 +1,11 @@
 # Study Workbench
 
 [![CI](https://github.com/rgbhub/study-workbench/actions/workflows/ci.yml/badge.svg)](https://github.com/rgbhub/study-workbench/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/rgbhub/study-workbench)](https://github.com/rgbhub/study-workbench/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Node.js >= 20](https://img.shields.io/badge/Node.js-%3E%3D20-339933.svg)](package.json)
 [![Python >= 3.10](https://img.shields.io/badge/Python-%3E%3D3.10-3776AB.svg)](pipeline/requirements.txt)
-[![Obsidian Plugin](https://img.shields.io/badge/Obsidian-Plugin%20v1.2-7C3AED.svg)](study-vault/.obsidian/plugins/study-workbench-bridge/manifest.json)
+[![Obsidian Plugin](https://img.shields.io/badge/Obsidian-BRAT%20Ready-7C3AED.svg)](manifest.json)
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
@@ -28,6 +29,18 @@ flowchart LR
     T1 & T2 & T3 & T4 & T5 --> D["pipeline/receive.mjs<br/>Lossless Merge + Backups<br/>+ Conflict Preflight"]
     D --> E["Obsidian Vault +<br/>study-workbench-bridge<br/>Dashboard & Streaming AI Companion"]
 ```
+
+---
+
+## Visual Showcase — Study Video Studio Renders
+
+Every episode in `study-video-studio/` is rendered deterministically from strict TypeScript (Remotion 4 + React 18 + GSAP 3.15 + KaTeX) and audited via automated 3-column contact sheets (`render_contact_sheet.py`) before final audio muxing:
+
+### Dark-Board Mathematics & Dynamical Systems Pack (`Math-Demo-E01`)
+![Math Demo Contact Sheet](docs/assets/math-demo-contact-sheet.png)
+
+### Editorial Cognitive Neuroscience & Psychology Pack (`Psych-Demo-E01`)
+![Psych Demo Contact Sheet](docs/assets/psych-demo-contact-sheet.png)
 
 ---
 
@@ -149,7 +162,14 @@ npm run typecheck
 npm run studio
 ```
 
-### 6. Open the Obsidian Demo Vault
+### 6. Install the Obsidian Plugin (BRAT or Demo Vault)
+
+**Option A — One-Click Install in Any Existing Vault via [BRAT](https://github.com/TfTHacker/obsidian42-brat)**:
+1. Install and enable the **BRAT** community plugin in Obsidian.
+2. Open **BRAT → Add Beta Plugin** and enter: `https://github.com/rgbhub/study-workbench`
+3. Enable **Study Workbench Bridge**, configure your OpenAI-compatible API endpoint/key in plugin settings, and embed a `study-dashboard` code block on your dashboard note.
+
+**Option B — Try the Pre-Configured Demo Vault**:
 1. Open `study-vault/` as a vault in Obsidian and enable community plugins.
 2. Copy `study-vault/.obsidian/plugins/study-workbench-bridge/data.example.json` to `data.json` and configure any OpenAI-compatible API endpoint and key.
 3. Open `00_Dashboard/学习总览.md` to view the dashboard and try the sample course under `01_Courses/getting-started-demo/`.
@@ -158,14 +178,14 @@ npm run studio
 
 ## Testing & Continuous Integration
 
-Every push and pull request is verified by [GitHub Actions](.github/workflows/ci.yml) across four jobs:
+Every push and pull request is verified across **Linux, Windows, and macOS** by [GitHub Actions](.github/workflows/ci.yml):
 
-| Job | Command | What It Validates |
+| Job | Platforms | What It Validates |
 |---|---|---|
-| **Node.js Tests** | `npm test` + `node --check` | Plugin keyboard controls, subtitle timeline boundaries, lossless merge & backups, incremental importers, lesson validator |
-| **Python Tests** | `pipeline_unit.py` + `video_flow.py` | Path resolution, Zip-Slip security, concept cards, TTS/subtitle parity, WAV integrity, PyAV muxing, SHA-256 cloud bridge |
-| **Studio Typecheck** | `npm run gen:root && npm run typecheck` | Strict TypeScript (`tsc --noEmit`) across all engine primitives, discipline packs, and demo episodes |
-| **Hygiene Check** | Automated secret & artifact scan | Guarantees zero leaked API keys, tokens, `.env`, or local runtime configs |
+| **Node.js Regression & Validator** | Ubuntu, Windows, macOS | Plugin keyboard controls, subtitle timeline boundaries, lossless merge & backups, incremental importers, lesson validator (`npm test`) |
+| **Python Pipeline & Video Studio** | Ubuntu, Windows | Path resolution, Zip-Slip security, UTF-8/GB18030 extraction, TTS text guard, concept cards, WAV integrity, PyAV muxing, SHA-256 cloud bridge |
+| **Video Studio TypeScript Check** | Ubuntu | Strict TypeScript (`tsc --noEmit`) across all engine primitives, discipline packs, and demo episodes |
+| **Security, Manifest & Hygiene Gate** | Ubuntu | Verifies root/plugin `manifest.json` & `versions.json` parity and guarantees zero leaked API keys, tokens, `.env`, or local configs |
 
 ---
 

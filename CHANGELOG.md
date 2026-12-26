@@ -3,6 +3,17 @@
 All notable changes to **Study Workbench** are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [4.2.1] - 2026-12-27
+
+### Added
+- **Visual Showcase in Documentation**: Added real rendered contact sheets (`Math-Demo-E01` and `Psych-Demo-E01`) under `docs/assets/` and embedded them in `README.md` and `README.zh-CN.md`.
+- **Obsidian BRAT One-Click Plugin Support**: Added root `manifest.json`, `versions.json`, and an automated `.github/workflows/release.yml` workflow that attaches verified `main.js`, `manifest.json`, `styles.css`, and `SHA256SUMS.txt` assets to every tagged GitHub Release.
+- **Cross-Platform CI Matrix**: Expanded `.github/workflows/ci.yml` to run Node.js regression tests across Ubuntu, Windows, and macOS, Python tests across Ubuntu and Windows, and manifest parity verification.
+- **Expanded Python Unit Tests**: Added tests for multi-encoding document extraction (`doc_extract.py`) and scientific TTS symbol verbalization/clause splitting (`gsv_text_guard.py`).
+
+### Changed
+- Upgraded GitHub Actions workflow dependencies (`actions/checkout`, `actions/setup-node`, `actions/setup-python` to v7), Remotion `4.0.551`, and `ebooklib >= 0.21` via reviewed Dependabot PRs.
+
 ## [4.2.0] - 2026-12-27
 
 ### Added

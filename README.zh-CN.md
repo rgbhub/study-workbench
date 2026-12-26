@@ -20,7 +20,17 @@ B站/YouTube/本地MP4           ├─ 02_external_video (视频直连)     ├
 
 ---
 
-## 二、核心模块
+## 二、教学动画实拍效果（Study Video Studio 真实渲染拼图）
+
+### 数学与动力学包（暗黑 3b1b 风格 · `Math-Demo-E01`）
+![Math Demo Contact Sheet](docs/assets/math-demo-contact-sheet.png)
+
+### 心理学与认知神经包（暖白期刊风格 · `Psych-Demo-E01`）
+![Psych Demo Contact Sheet](docs/assets/psych-demo-contact-sheet.png)
+
+---
+
+## 三、核心模块
 
 - **`pipeline/`**：跨平台原始资料提取器（`intake.py`）、无损合并接包引擎（`receive.mjs` / `receive_zip.py`，含冲突预检、防路径穿越、自动备份与幂等重跑）及自动化测试套件。
 - **`study-vault/`**：Obsidian 学习驾驶舱模板、纯文本课程自动质检（`validate_text_course.mjs`）、视频/动效增量入库脚本，以及自研插件 **`study-workbench-bridge`**（驾驶舱 UI、双模导入弹窗、流式 AI 伴读侧栏、本地视频播放联动与快捷键控制）。
@@ -48,7 +58,12 @@ npm run typecheck
 npm run studio
 ```
 
-### 在 Obsidian 中打开示例库
+### 方式 A：通过 Obsidian BRAT 一键安装插件
+1. 在 Obsidian 中安装并启用社区插件 **BRAT**；
+2. 点击 **Add Beta Plugin**，填入仓库地址：`https://github.com/rgbhub/study-workbench`；
+3. 启用 **Study Workbench Bridge** 并在插件设置里填入 OpenAI 兼容接口地址与 Key。
+
+### 方式 B：直接打开仓库内置示例库
 1. 用 Obsidian 打开仓库中的 `study-vault/`，启用社区插件 `Study Workbench Bridge`。
 2. 复制 `study-vault/.obsidian/plugins/study-workbench-bridge/data.example.json` 为 `data.json`，填入任意 OpenAI 兼容接口地址与 Key。
 3. 打开 `00_Dashboard/学习总览.md` 与 `01_Courses/getting-started-demo/` 即可体验完整工作流。
