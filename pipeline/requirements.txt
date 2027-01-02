@@ -13,7 +13,7 @@ PyYAML>=6.0
 Pillow>=10.0.0
 
 # Media fetch, remux & offline transcription (zero external ffmpeg crash on Windows sandboxes)
-yt-dlp>=2024.10.0
+yt-dlp>=2026.12.12
 av>=12.0.0
 faster-whisper>=1.0.0
 opencc-python-reimplemented>=0.1.7
